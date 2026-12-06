@@ -202,13 +202,13 @@
         <span class="text-[9px] font-bold text-slate-300 uppercase mt-0.5">PERFIL</span>
       </button>
 
-      <!-- HOME / GTN 750 GRID -->
+      <!-- HOME (GRID GTN 750) -->
       <button onclick="toggleHomeGrid()" id="nav-home" class="garmin-btn rounded-lg px-2.5 py-1.5 flex flex-col items-center justify-center min-h-[48px] flex-1 max-w-[85px]">
-        <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
           <rect x="3" y="3" width="7" height="7" rx="1.5"/>
           <rect x="14" y="3" width="7" height="7" rx="1.5"/>
-          <rect x="14" y="14" width="7" height="7" rx="1.5"/>
           <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+          <rect x="14" y="14" width="7" height="7" rx="1.5"/>
         </svg>
         <span class="text-[9px] font-bold text-slate-300 uppercase mt-0.5">HOME</span>
       </button>
@@ -216,20 +216,20 @@
   </header>
 
   <!-- ===================================================================== -->
-  <!-- 2. ÁREA PRINCIPAL DINÂMICA (MAPA MÓVEL + PERFIL VERTICAL + MÓDULOS)    -->
+  <!-- 2. ÁREA PRINCIPAL DE TELAS (MOVING MAP, HOME GRID, AISWEB, CARTAS, ETC)-->
   <!-- ===================================================================== -->
-  <main class="relative flex-1 w-full h-full overflow-hidden bg-cockpit-black flex flex-col">
+  <main class="relative flex-1 w-full overflow-hidden bg-cockpit-black">
 
     <!-- ========================================== -->
     <!-- VIEW A: MOVING MAP + PERFIL VERTICAL       -->
     <!-- ========================================== -->
-    <section id="view-map" class="relative flex-1 w-full h-full flex flex-col overflow-hidden">
-      <!-- Área Superior: Mapa Leaflet -->
+    <section id="view-map" class="w-full h-full flex flex-col">
+      <!-- Container do Mapa -->
       <div class="relative flex-1 w-full overflow-hidden">
         <div id="aviation-map" class="w-full h-full z-0"></div>
 
-        <!-- CAMPO DE CANTO SUPERIOR ESQUERDO: GS & TRK -->
-        <div onclick="cycleCornerMetric('tl')" class="aera-corner-box cursor-pointer absolute top-2.5 left-2.5 z-20 rounded-xl px-3 py-1.5 min-w-[116px] sm:min-w-[140px]">
+        <!-- CAMPO DE CANTO SUPERIOR ESQUERDO: GS & TRK (ESTILO AERA 660) -->
+        <div onclick="cycleCornerMetric()" class="aera-corner-box absolute top-2.5 left-2.5 z-20 rounded-xl px-3 py-1.5 cursor-pointer min-w-[122px] sm:min-w-[145px]">
           <div class="flex items-baseline justify-between gap-2">
             <span class="text-[10px] font-bold text-slate-400 tracking-wider">GS</span>
             <span class="font-mono text-xl sm:text-2xl font-extrabold text-cockpit-magenta leading-none">
@@ -239,7 +239,7 @@
           <div class="border-t border-slate-800 my-1"></div>
           <div class="flex items-baseline justify-between gap-2">
             <span class="text-[10px] font-bold text-slate-400 tracking-wider">TRK</span>
-            <span class="font-mono text-lg sm:text-xl font-extrabold text-white leading-none">
+            <span class="font-mono text-base sm:text-lg font-extrabold text-white leading-none">
               <span id="hud-trk">270</span>°<span class="text-[10px] text-cockpit-cyan">M</span>
             </span>
           </div>
@@ -262,10 +262,14 @@
           </div>
         </div>
 
-        <!-- CONTROLES FLUTUANTES DIREITA (ZOOM, CAMADAS TMA/CTR, ORIENTAÇÃO, CENTRALIZAR) -->
+        <!-- CONTROLES FLUTUANTES DIREITA (ZOOM, CAMADAS TMA/CTR, CARTAS WAC/ENRC, CENTRALIZAR) -->
         <div class="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5">
           <button onclick="zoomMap(1)" class="garmin-btn w-11 h-11 rounded-xl flex items-center justify-center font-mono text-xl font-extrabold text-white" title="Zoom In">+</button>
           <button onclick="zoomMap(-1)" class="garmin-btn w-11 h-11 rounded-xl flex items-center justify-center font-mono text-xl font-extrabold text-white" title="Zoom Out">−</button>
+          <button onclick="toggleMapLayerMenu()" id="btn-map-layers" class="garmin-btn garmin-btn-active w-11 h-11 rounded-xl flex flex-col items-center justify-center" title="Cartas WAC / ENRC / Base">
+            <span class="font-mono text-[9px] font-extrabold text-cockpit-amber" id="active-map-badge">DARK</span>
+            <span class="font-mono text-[8px] text-slate-300">CARTA</span>
+          </button>
           <button onclick="toggleAirspacesLayer()" id="btn-airspace-toggle" class="garmin-btn garmin-btn-active w-11 h-11 rounded-xl flex flex-col items-center justify-center" title="Espaços Aéreos TMA/CTR">
             <span class="font-mono text-[9px] font-extrabold text-cockpit-cyan">TMA</span>
             <span class="font-mono text-[8px] text-slate-300">CTR</span>
@@ -276,6 +280,42 @@
               <path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>
             </svg>
           </button>
+        </div>
+
+        <!-- MENU FLUTUANTE DE SELEÇÃO DE MAPA DE FUNDO & CARTAS DE ROTA (WAC / ENRC LOW / HIGH) -->
+        <div id="map-layers-popover" class="hidden aera-corner-box absolute right-16 top-1/2 -translate-y-1/2 z-30 rounded-2xl p-3 w-56 space-y-2.5">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+            <span class="font-mono text-[10px] font-extrabold text-cockpit-amber uppercase">MAPA &amp; CARTAS DE ROTA</span>
+            <button onclick="toggleMapLayerMenu()" class="font-mono text-xs text-slate-400 hover:text-white">✕</button>
+          </div>
+
+          <div class="space-y-1">
+            <span class="block font-mono text-[9px] text-slate-400">MAPA BASE</span>
+            <button onclick="setBaseMapLayer('dark')" id="base-btn-dark" class="garmin-btn garmin-btn-active w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-white">● ESCURO (OLED COCKPIT)</button>
+            <button onclick="setBaseMapLayer('topo')" id="base-btn-topo" class="garmin-btn w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-slate-300">○ RELEVO / TOPO (VFR)</button>
+            <button onclick="setBaseMapLayer('sat')" id="base-btn-sat" class="garmin-btn w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-slate-300">○ SATÉLITE / HÍBRIDO</button>
+          </div>
+
+          <div class="space-y-1 pt-1 border-t border-slate-800">
+            <span class="block font-mono text-[9px] text-cockpit-cyan">CARTAS DE ROTA DECEA (WMS)</span>
+            <button onclick="setAeronauticalChartOverlay('none')" id="chart-ov-none" class="garmin-btn garmin-btn-active w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-white">● SEM SOBREPOSIÇÃO</button>
+            <button onclick="setAeronauticalChartOverlay('wac')" id="chart-ov-wac" class="garmin-btn w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-cockpit-green">○ CARTA WAC (VFR 1:1.000.000)</button>
+            <button onclick="setAeronauticalChartOverlay('enrc_low')" id="chart-ov-enrc_low" class="garmin-btn w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-cockpit-cyan">○ ENRC LOW (INFERIOR)</button>
+            <button onclick="setAeronauticalChartOverlay('enrc_high')" id="chart-ov-enrc_high" class="garmin-btn w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-cockpit-magenta">○ ENRC HIGH (SUPERIOR)</button>
+            <div class="pt-1 flex items-center justify-between gap-1">
+              <button onclick="discoverGeoAiswebLayers()" class="garmin-btn flex-1 px-2 py-1 rounded font-mono text-[9px] font-bold text-cockpit-amber text-center">DETECTAR CAMADAS WMS</button>
+              <button onclick="toggleManualWmsEditor()" class="garmin-btn px-2 py-1 rounded font-mono text-[9px] font-bold text-cockpit-cyan text-center">NOMES</button>
+            </div>
+            <div id="manual-wms-editor" class="hidden space-y-1 pt-1 border-t border-slate-800">
+              <label class="block font-mono text-[8px] text-slate-400">WAC LAYER</label>
+              <input type="text" id="wms-input-wac" onchange="saveManualWmsLayers()" class="w-full bg-cockpit-black border border-slate-700 rounded px-1.5 py-1 font-mono text-[9px] text-white" />
+              <label class="block font-mono text-[8px] text-slate-400">ENRC LOW LAYER</label>
+              <input type="text" id="wms-input-enrc-low" onchange="saveManualWmsLayers()" class="w-full bg-cockpit-black border border-slate-700 rounded px-1.5 py-1 font-mono text-[9px] text-white" />
+              <label class="block font-mono text-[8px] text-slate-400">ENRC HIGH LAYER</label>
+              <input type="text" id="wms-input-enrc-high" onchange="saveManualWmsLayers()" class="w-full bg-cockpit-black border border-slate-700 rounded px-1.5 py-1 font-mono text-[9px] text-white" />
+            </div>
+            <p id="wms-layer-status" class="font-mono text-[9px] text-slate-400 break-words leading-tight pt-0.5">WMS: aguardando seleção</p>
+          </div>
         </div>
 
         <!-- CAMPO DE CANTO INFERIOR ESQUERDO: DIS & BRG -->
@@ -1075,6 +1115,17 @@
 
     // Camadas do Mapa Leaflet
     let map = null;
+    let currentBaseLayer = null;
+    let currentChartWmsLayer = null;
+    let baseLayersDict = {};
+    let chartOverlaysDict = {};
+    let activeBaseKey = 'dark';
+    let activeChartOverlayKey = 'none';
+    let customWmsLayerNames = JSON.parse(localStorage.getItem('efb_brasil_wms_layers_v1')) || {
+      wac: 'ICA:wac',
+      enrc_low: 'ICA:enrc_l',
+      enrc_high: 'ICA:enrc_h'
+    };
     let aircraftMarker = null;
     let trackVectorLine = null;
     let courseLine = null;
@@ -1184,21 +1235,44 @@
         attributionControl: false
       });
 
-      // Camada base escura CartoDB Dark Matter com fallback OpenStreetMap
+      // Mapas Base Confiáveis (com fallback automático se um servidor bloquear/falhar)
+      const osmStandard = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 18
+      });
+
       const darkTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
         maxZoom: 18,
         subdomains: 'abcd'
       });
+
+      const topoTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18
+      });
+
+      const satTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18
+      });
+
+      // Fallback automático para OpenStreetMap caso CartoDB Dark não carregue
+      let darkTileLoaded = false;
+      darkTiles.on('tileload', () => { darkTileLoaded = true; });
       darkTiles.on('tileerror', () => {
-        if (!window._fallbackTileAdded) {
-          window._fallbackTileAdded = true;
-          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 18,
-            opacity: 0.45
-          }).addTo(map);
+        if (!darkTileLoaded && activeBaseKey === 'dark') {
+          osmStandard.addTo(map);
         }
       });
-      darkTiles.addTo(map);
+
+      baseLayersDict = {
+        dark: darkTiles,
+        topo: topoTiles,
+        sat: satTiles
+      };
+
+      // Camadas WMS Oficiais de Cartas Aeronáuticas DECEA (GeoAISWEB)
+      rebuildChartOverlays();
+
+      currentBaseLayer = baseLayersDict.dark;
+      currentBaseLayer.addTo(map);
 
       airspacesGroup = L.layerGroup().addTo(map);
       rangeRingsGroup = L.layerGroup().addTo(map);
@@ -1247,6 +1321,205 @@
       setTimeout(() => map && map.invalidateSize(), 150);
       setTimeout(() => map && map.invalidateSize(), 600);
       window.addEventListener('resize', () => map && map.invalidateSize());
+    }
+
+    function toggleMapLayerMenu() {
+      const pop = document.getElementById('map-layers-popover');
+      if (!pop) return;
+      const willShow = pop.classList.contains('hidden');
+      pop.classList.toggle('hidden');
+      if (willShow) syncManualWmsInputs();
+    }
+
+    function syncManualWmsInputs() {
+      const wacEl = document.getElementById('wms-input-wac');
+      const lowEl = document.getElementById('wms-input-enrc-low');
+      const highEl = document.getElementById('wms-input-enrc-high');
+      if (wacEl) wacEl.value = customWmsLayerNames.wac || '';
+      if (lowEl) lowEl.value = customWmsLayerNames.enrc_low || '';
+      if (highEl) highEl.value = customWmsLayerNames.enrc_high || '';
+    }
+
+    function toggleManualWmsEditor() {
+      syncManualWmsInputs();
+      document.getElementById('manual-wms-editor')?.classList.toggle('hidden');
+    }
+
+    function saveManualWmsLayers() {
+      const wacVal = (document.getElementById('wms-input-wac')?.value || '').trim();
+      const lowVal = (document.getElementById('wms-input-enrc-low')?.value || '').trim();
+      const highVal = (document.getElementById('wms-input-enrc-high')?.value || '').trim();
+      if (wacVal) customWmsLayerNames.wac = wacVal;
+      if (lowVal) customWmsLayerNames.enrc_low = lowVal;
+      if (highVal) customWmsLayerNames.enrc_high = highVal;
+      localStorage.setItem('efb_brasil_wms_layers_v1', JSON.stringify(customWmsLayerNames));
+      rebuildChartOverlays();
+      showToast('NOMES WMS SALVOS');
+    }
+
+    function updateMapLayerButtonsUI() {
+      ['dark', 'topo', 'sat'].forEach(k => {
+        const btn = document.getElementById(`base-btn-${k}`);
+        if (!btn) return;
+        const active = activeBaseKey === k;
+        btn.classList.toggle('garmin-btn-active', active);
+        btn.textContent = (active ? '● ' : '○ ') + btn.textContent.slice(2);
+      });
+
+      ['none', 'wac', 'enrc_low', 'enrc_high'].forEach(k => {
+        const btn = document.getElementById(`chart-ov-${k}`);
+        if (!btn) return;
+        const active = activeChartOverlayKey === k;
+        btn.classList.toggle('garmin-btn-active', active);
+        btn.textContent = (active ? '● ' : '○ ') + btn.textContent.slice(2);
+      });
+
+      const badge = document.getElementById('active-map-badge');
+      if (badge) {
+        const labelMap = {
+          wac: 'WAC',
+          enrc_low: 'ENRC-L',
+          enrc_high: 'ENRC-H',
+          none: activeBaseKey.toUpperCase()
+        };
+        badge.textContent = labelMap[activeChartOverlayKey] || 'MAPA';
+      }
+    }
+
+    function setBaseMapLayer(key) {
+      if (!map || !baseLayersDict[key]) return;
+      if (currentBaseLayer) map.removeLayer(currentBaseLayer);
+      currentBaseLayer = baseLayersDict[key];
+      currentBaseLayer.addTo(map);
+      if (currentChartWmsLayer) currentChartWmsLayer.bringToFront();
+      activeBaseKey = key;
+      updateMapLayerButtonsUI();
+      showToast(`MAPA BASE: ${key.toUpperCase()}`);
+    }
+
+    function setAeronauticalChartOverlay(key) {
+      if (!map) return;
+      if (currentChartWmsLayer) {
+        map.removeLayer(currentChartWmsLayer);
+        currentChartWmsLayer = null;
+      }
+      activeChartOverlayKey = key;
+      if (key !== 'none' && chartOverlaysDict[key]) {
+        currentChartWmsLayer = chartOverlaysDict[key];
+        currentChartWmsLayer.addTo(map);
+        currentChartWmsLayer.bringToFront();
+        const statusEl = document.getElementById('wms-layer-status');
+        if (statusEl) {
+          statusEl.textContent = `WMS ${key.toUpperCase()}: ${currentChartWmsLayer.wmsParams.layers}`;
+          statusEl.className = 'font-mono text-[9px] text-cockpit-cyan break-words leading-tight pt-0.5';
+        }
+        showToast(`CARTA DE ROTA ATIVA: ${key.toUpperCase().replace('_', ' ')}`);
+      } else {
+        const statusEl = document.getElementById('wms-layer-status');
+        if (statusEl) {
+          statusEl.textContent = 'WMS: nenhuma camada ativa';
+          statusEl.className = 'font-mono text-[9px] text-slate-400 break-words leading-tight pt-0.5';
+        }
+        showToast('SOBREPOSIÇÃO DE CARTA DESATIVADA');
+      }
+      updateMapLayerButtonsUI();
+      toggleMapLayerMenu();
+    }
+
+    function buildWmsLayer(layerName, opacity) {
+      const layer = L.tileLayer.wms('https://geoaisweb.decea.mil.br/geoserver/ICA/wms', {
+        layers: layerName,
+        format: 'image/png',
+        transparent: true,
+        opacity: opacity,
+        version: '1.1.1'
+      });
+
+      let errorCount = 0;
+      layer.on('tileerror', () => {
+        errorCount += 1;
+        const statusEl = document.getElementById('wms-layer-status');
+        if (statusEl) {
+          statusEl.textContent = `WMS FALHOU (${errorCount} tiles) p/ "${layerName}". Use "DETECTAR CAMADAS WMS".`;
+          statusEl.className = 'font-mono text-[9px] text-cockpit-red break-words leading-tight pt-0.5';
+        }
+      });
+
+      layer.on('tileload', () => {
+        const statusEl = document.getElementById('wms-layer-status');
+        if (statusEl && statusEl.textContent.includes('FALHOU')) {
+          statusEl.textContent = `WMS OK: ${layerName}`;
+          statusEl.className = 'font-mono text-[9px] text-cockpit-green break-words leading-tight pt-0.5';
+        }
+      });
+
+      return layer;
+    }
+
+    function rebuildChartOverlays() {
+      if (currentChartWmsLayer && map) {
+        map.removeLayer(currentChartWmsLayer);
+        currentChartWmsLayer = null;
+      }
+      chartOverlaysDict = {
+        wac: buildWmsLayer(customWmsLayerNames.wac, 0.85),
+        enrc_low: buildWmsLayer(customWmsLayerNames.enrc_low, 0.88),
+        enrc_high: buildWmsLayer(customWmsLayerNames.enrc_high, 0.88)
+      };
+      if (activeChartOverlayKey !== 'none' && chartOverlaysDict[activeChartOverlayKey] && map) {
+        currentChartWmsLayer = chartOverlaysDict[activeChartOverlayKey];
+        currentChartWmsLayer.addTo(map);
+        currentChartWmsLayer.bringToFront();
+      }
+    }
+
+    async function discoverGeoAiswebLayers() {
+      const statusEl = document.getElementById('wms-layer-status');
+      if (statusEl) {
+        statusEl.textContent = 'Consultando GetCapabilities do GeoAISWEB...';
+        statusEl.className = 'font-mono text-[9px] text-cockpit-amber break-words leading-tight pt-0.5';
+      }
+
+      try {
+        const capUrl = 'https://geoaisweb.decea.mil.br/geoserver/ICA/wms?service=WMS&request=GetCapabilities&version=1.1.1';
+        const fetchTarget = workerConfig.url
+          ? `${workerConfig.url}/?area=wms&target=${encodeURIComponent(capUrl)}`
+          : capUrl;
+        const resp = await fetch(fetchTarget);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const xmlText = await resp.text();
+        if (!xmlText.includes('<Layer') && !xmlText.includes('WMS_Capabilities') && !xmlText.includes('WMT_MS_Capabilities')) {
+          throw new Error('Worker não repassou area=wms (adicione suporte no Worker ou use NOMES)');
+        }
+        const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+        const names = Array.from(doc.querySelectorAll('Layer > Name'))
+          .map(n => n.textContent.trim())
+          .filter(Boolean);
+
+        const wacMatch = names.find(n => /wac/i.test(n));
+        const enrcLowMatch = names.filter(n => /enrc.*(l|low|inf)/i.test(n)).slice(0, 4).join(',');
+        const enrcHighMatch = names.filter(n => /enrc.*(h|high|sup)/i.test(n)).slice(0, 4).join(',');
+
+        if (wacMatch) customWmsLayerNames.wac = wacMatch;
+        if (enrcLowMatch) customWmsLayerNames.enrc_low = enrcLowMatch;
+        if (enrcHighMatch) customWmsLayerNames.enrc_high = enrcHighMatch;
+
+        localStorage.setItem('efb_brasil_wms_layers_v1', JSON.stringify(customWmsLayerNames));
+        syncManualWmsInputs();
+        rebuildChartOverlays();
+
+        if (statusEl) {
+          statusEl.textContent = `Encontrado ${names.length} camadas. WAC=${customWmsLayerNames.wac} | LOW=${customWmsLayerNames.enrc_low}`;
+          statusEl.className = 'font-mono text-[9px] text-cockpit-green break-words leading-tight pt-0.5';
+        }
+        showToast('CAMADAS WMS ATUALIZADAS');
+      } catch (err) {
+        if (statusEl) {
+          statusEl.textContent = `Erro GetCapabilities: ${err.message}. Use "NOMES" para digitar o nome da camada.`;
+          statusEl.className = 'font-mono text-[9px] text-cockpit-red break-words leading-tight pt-0.5';
+        }
+        showToast('FALHA AO LER CAPABILITIES WMS');
+      }
     }
 
     function renderAirspacesOnMap() {
