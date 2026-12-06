@@ -101,6 +101,8 @@
     .leaflet-container {
       background: #040609 !important;
       font-family: 'JetBrains Mono', monospace !important;
+      width: 100% !important;
+      height: 100% !important;
     }
     .leaflet-control-attribution,
     .leaflet-control-zoom {
@@ -715,7 +717,7 @@
     <!-- VIEW H: CHECKLISTS INTERATIVOS COMPLETOS   -->
     <!-- ========================================== -->
     <section id="view-checklist" class="hidden w-full h-full bg-cockpit-black flex flex-col">
-      <div class="bg-cockpit-panel border-b border-cockpit-border px-4 py-3 flex items-center justify-between shrink-0">
+      <div class="bg-cockpit-panel border-b border-cockpit-border px-4 py-3 flex items-center justify-between shrink-0 gap-2">
         <div>
           <h2 class="font-mono text-base font-extrabold text-cockpit-amber">CHECKLISTS DE CABINE</h2>
           <p id="chk-progress-label" class="font-mono text-xs text-slate-400">0 / 0 ITENS</p>
@@ -725,6 +727,23 @@
           <button onclick="resetCurrentChecklist()" class="garmin-btn px-3 py-2 rounded-lg font-mono text-xs font-bold text-cockpit-amber">RESET</button>
           <button onclick="switchView('map')" class="garmin-btn px-3.5 py-2 rounded-lg font-mono text-xs font-bold text-white">MAPA</button>
         </div>
+      </div>
+
+      <!-- Seletor de Múltiplos Perfis / Aeronaves de Checklist -->
+      <div class="bg-cockpit-bezel border-b border-cockpit-border px-3 py-2 flex flex-wrap items-center gap-1.5 shrink-0">
+        <span class="font-mono text-[10px] font-extrabold text-slate-400 uppercase mr-1">PERFIL:</span>
+        <select id="chk-profile-select" onchange="selectChecklistProfile(this.value)" class="flex-1 min-w-[140px] bg-cockpit-black border border-cockpit-border rounded-lg px-2.5 py-1.5 font-mono text-xs font-extrabold text-cockpit-amber focus:border-cockpit-amber focus:outline-none"></select>
+        <button onclick="promptNewChecklistProfile(false)" class="garmin-btn px-2.5 py-1.5 rounded-lg font-mono text-[10px] font-extrabold text-cockpit-green">+ NOVO</button>
+        <button onclick="promptNewChecklistProfile(true)" class="garmin-btn px-2.5 py-1.5 rounded-lg font-mono text-[10px] font-extrabold text-cockpit-cyan">DUPLICAR</button>
+        <button onclick="toggleProfileRenameBar()" class="garmin-btn px-2.5 py-1.5 rounded-lg font-mono text-[10px] font-extrabold text-white">RENOMEAR</button>
+        <button onclick="deleteCurrentChecklistProfile()" class="garmin-btn px-2.5 py-1.5 rounded-lg font-mono text-[10px] font-extrabold text-cockpit-red">EXCLUIR</button>
+      </div>
+
+      <!-- Barra inline para Criar / Renomear Perfil (sem prompt/alert) -->
+      <div id="chk-profile-name-bar" class="hidden bg-cockpit-panel border-b border-cockpit-border px-3 py-2 flex items-center gap-2 shrink-0">
+        <input type="text" id="chk-profile-name-input" maxlength="28" placeholder="Nome do perfil (Ex: C182 SKYLANE / SENECA II)" class="flex-1 bg-cockpit-black border border-cockpit-amber rounded-lg px-3 py-1.5 font-mono text-xs text-white uppercase focus:outline-none" />
+        <button onclick="confirmChecklistProfileName()" class="garmin-btn px-3 py-1.5 rounded-lg font-mono text-xs font-extrabold text-cockpit-green">SALVAR</button>
+        <button onclick="closeProfileNameBar()" class="garmin-btn px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold text-slate-400">✕</button>
       </div>
 
       <!-- Abas das Fases do Voo + Botão Nova Fase -->
@@ -999,14 +1018,34 @@
     // =========================================================================
     let waypoints = JSON.parse(localStorage.getItem('efb_brasil_waypoints_v2')) || [...DEFAULT_WAYPOINTS];
     let flightPlan = JSON.parse(localStorage.getItem('efb_brasil_fpl')) || ['SWPY', 'SBCY'];
-    let checklists = JSON.parse(localStorage.getItem('efb_brasil_checklists')) || JSON.parse(JSON.stringify(DEFAULT_CHECKLISTS));
+
+    // Migração e armazenamento de múltiplos perfis de checklist
+    function loadChecklistProfiles() {
+      const savedProfiles = JSON.parse(localStorage.getItem('efb_brasil_checklist_profiles_v1'));
+      if (savedProfiles && Object.keys(savedProfiles).length > 0) {
+        return savedProfiles;
+      }
+      const legacySingle = JSON.parse(localStorage.getItem('efb_brasil_checklists'));
+      return {
+        'PADRÃO VFR / IFR': legacySingle || JSON.parse(JSON.stringify(DEFAULT_CHECKLISTS))
+      };
+    }
+
+    let checklistProfiles = loadChecklistProfiles();
+    let activeChecklistProfile = localStorage.getItem('efb_brasil_active_chk_profile') || Object.keys(checklistProfiles)[0];
+    if (!checklistProfiles[activeChecklistProfile]) {
+      activeChecklistProfile = Object.keys(checklistProfiles)[0];
+    }
+    let checklists = checklistProfiles[activeChecklistProfile];
+
     let workerConfig = JSON.parse(localStorage.getItem('efb_brasil_worker')) || {
       url: ''
     };
     let aiswebCache = JSON.parse(localStorage.getItem('efb_brasil_aisweb_cache_v2')) || {};
 
-    let activeChecklistTab = 'PRÉ-VOO';
+    let activeChecklistTab = Object.keys(checklists)[0] || 'PRÉ-VOO';
     let checklistEditMode = false;
+    let profileBarMode = 'create'; // 'create' | 'duplicate' | 'rename'
     let chartNightInverted = false;
     let currentChartFilter = 'ALL';
     let loadedChartsList = [];
@@ -1135,6 +1174,9 @@
     // INICIALIZAÇÃO E RENDERIZAÇÃO DO MOVING MAP (LEAFLET)
     // =========================================================================
     function initMap() {
+      const mapEl = document.getElementById('aviation-map');
+      if (!mapEl) return;
+
       map = L.map('aviation-map', {
         center: [state.lat, state.lon],
         zoom: 9,
@@ -1142,10 +1184,21 @@
         attributionControl: false
       });
 
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      // Camada base escura CartoDB Dark Matter com fallback OpenStreetMap
+      const darkTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
         maxZoom: 18,
         subdomains: 'abcd'
-      }).addTo(map);
+      });
+      darkTiles.on('tileerror', () => {
+        if (!window._fallbackTileAdded) {
+          window._fallbackTileAdded = true;
+          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 18,
+            opacity: 0.45
+          }).addTo(map);
+        }
+      });
+      darkTiles.addTo(map);
 
       airspacesGroup = L.layerGroup().addTo(map);
       rangeRingsGroup = L.layerGroup().addTo(map);
@@ -1189,6 +1242,11 @@
       renderAirspacesOnMap();
       renderWaypointsOnMap();
       updateMapGeometry();
+
+      // Garante recálculo do tamanho do container no iPhone Safari / PWA
+      setTimeout(() => map && map.invalidateSize(), 150);
+      setTimeout(() => map && map.invalidateSize(), 600);
+      window.addEventListener('resize', () => map && map.invalidateSize());
     }
 
     function renderAirspacesOnMap() {
@@ -2056,16 +2114,60 @@
     }
 
     function parseChartsXml(xmlText, icao) {
+      const cleanText = (xmlText || '').trim();
+      if (!cleanText) return [];
+
+      // Suporte caso o Worker retorne JSON
+      if (cleanText.startsWith('{') || cleanText.startsWith('[')) {
+        try {
+          const data = JSON.parse(cleanText);
+          const arr = Array.isArray(data) ? data : (data.cartas || data.items || data.item || []);
+          return arr.map(c => ({
+            icao,
+            especie: String(c.especie || c.tipo || 'CARTA').toUpperCase(),
+            nome: String(c.nome || c.name || c.titulo || 'Carta Aeronáutica'),
+            link: String(c.link || c.url || c.arquivo || '').trim(),
+            emenda: String(c.dt || c.emenda || c.data || '').trim()
+          })).filter(c => c.link);
+        } catch (_) {}
+      }
+
       const parser = new DOMParser();
-      const doc = parser.parseFromString(xmlText, 'text/xml');
+      const doc = parser.parseFromString(cleanText, 'text/xml');
       const items = Array.from(doc.querySelectorAll('item, carta'));
-      return items.map(el => ({
-        icao,
-        especie: (el.querySelector('especie, tipo')?.textContent || 'CARTA').trim().toUpperCase(),
-        nome: (el.querySelector('nome, name, titulo')?.textContent || 'Carta Aeronáutica').trim(),
-        link: (el.querySelector('link, url, arquivo')?.textContent || '').trim(),
-        emenda: (el.querySelector('dt, emenda, data')?.textContent || '').trim()
-      })).filter(c => c.link);
+      const parsed = items.map(el => {
+        const rawLink = (
+          el.querySelector('link, url, arquivo, pdf')?.textContent ||
+          el.getAttribute('link') ||
+          el.getAttribute('url') ||
+          ''
+        ).trim();
+        const finalLink = rawLink && !rawLink.startsWith('http')
+          ? `https://aisweb.decea.mil.br/${rawLink.replace(/^\/+/, '')}`
+          : rawLink;
+
+        return {
+          icao,
+          especie: (el.querySelector('especie, tipo')?.textContent || 'CARTA').trim().toUpperCase(),
+          nome: (el.querySelector('nome, name, titulo')?.textContent || 'Carta Aeronáutica').trim(),
+          link: finalLink,
+          emenda: (el.querySelector('dt, emenda, data')?.textContent || '').trim()
+        };
+      }).filter(c => c.link);
+
+      // Fallback regex caso o XML tenha namespaces ou tags não padrão
+      if (!parsed.length) {
+        const urls = cleanText.match(/https?:\/\/[^\s<"']+\.pdf[^\s<"']*/gi) || [];
+        return urls.map((u, i) => ({
+          icao,
+          especie: u.toUpperCase().includes('VAC') ? 'VAC' : u.toUpperCase().includes('ADC') ? 'ADC' : u.toUpperCase().includes('IAC') ? 'IAC' : 'CARTA',
+          nome: `${icao} • Carta #${i + 1}`,
+          link: u,
+          emenda: ''
+        }));
+      }
+
+      return parsed;
     }
 
     async function loadChartsFromWorker() {
@@ -2076,6 +2178,16 @@
       try {
         const res = await queryAiswebArea('cartas', icao, true);
         loadedChartsList = parseChartsXml(res.rawText, icao);
+        if (!loadedChartsList.length) {
+          const preview = res.rawText.replace(/</g, '&lt;').slice(0, 260);
+          area.innerHTML = `
+            <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3 space-y-2 font-mono text-xs">
+              <p class="text-cockpit-amber">Nenhuma carta PDF encontrada para ${icao} no AISWEB.</p>
+              <p class="text-[10px] text-slate-400 break-all">Retorno bruto: ${preview || '(vazio)'}</p>
+            </div>
+          `;
+          return;
+        }
         renderChartsList();
       } catch (err) {
         area.innerHTML = `<p class="font-mono text-xs text-cockpit-red">${err.message}</p>`;
@@ -2124,10 +2236,112 @@
     }
 
     // =========================================================================
-    // MÓDULO CHECKLISTS TÁTEIS & PERSONALIZÁVEIS
+    // MÓDULO CHECKLISTS TÁTEIS, MÚLTIPLOS PERFIS & PERSONALIZÁVEIS
     // =========================================================================
     function saveChecklistsToStorage() {
-      localStorage.setItem('efb_brasil_checklists', JSON.stringify(checklists));
+      checklistProfiles[activeChecklistProfile] = checklists;
+      localStorage.setItem('efb_brasil_checklist_profiles_v1', JSON.stringify(checklistProfiles));
+      localStorage.setItem('efb_brasil_active_chk_profile', activeChecklistProfile);
+    }
+
+    function selectChecklistProfile(profileName) {
+      if (!checklistProfiles[profileName]) return;
+      activeChecklistProfile = profileName;
+      checklists = checklistProfiles[activeChecklistProfile];
+      activeChecklistTab = Object.keys(checklists)[0] || 'PRÉ-VOO';
+      saveChecklistsToStorage();
+      renderChecklistView();
+      showToast(`PERFIL: ${profileName}`);
+    }
+
+    function promptNewChecklistProfile(isDuplicate) {
+      profileBarMode = isDuplicate ? 'duplicate' : 'create';
+      const bar = document.getElementById('chk-profile-name-bar');
+      const input = document.getElementById('chk-profile-name-input');
+      bar.classList.remove('hidden');
+      input.value = isDuplicate ? `${activeChecklistProfile} (CÓPIA)` : '';
+      input.placeholder = isDuplicate ? 'Nome da cópia do perfil' : 'Nome do novo perfil (Ex: C182 / SENECA)';
+      setTimeout(() => input.focus(), 40);
+    }
+
+    function toggleProfileRenameBar() {
+      profileBarMode = 'rename';
+      const bar = document.getElementById('chk-profile-name-bar');
+      const input = document.getElementById('chk-profile-name-input');
+      bar.classList.remove('hidden');
+      input.value = activeChecklistProfile;
+      setTimeout(() => input.focus(), 40);
+    }
+
+    function closeProfileNameBar() {
+      document.getElementById('chk-profile-name-bar')?.classList.add('hidden');
+    }
+
+    function confirmChecklistProfileName() {
+      const input = document.getElementById('chk-profile-name-input');
+      const newName = (input?.value || '').trim().toUpperCase();
+      if (!newName) {
+        showToast('INFORME UM NOME PARA O PERFIL');
+        return;
+      }
+
+      if (profileBarMode === 'rename') {
+        if (newName !== activeChecklistProfile && checklistProfiles[newName]) {
+          showToast('JÁ EXISTE UM PERFIL COM ESTE NOME');
+          return;
+        }
+        const data = checklistProfiles[activeChecklistProfile];
+        delete checklistProfiles[activeChecklistProfile];
+        checklistProfiles[newName] = data;
+        activeChecklistProfile = newName;
+        checklists = checklistProfiles[newName];
+        showToast(`PERFIL RENOMEADO PARA ${newName}`);
+      } else if (profileBarMode === 'duplicate') {
+        if (checklistProfiles[newName]) {
+          showToast('JÁ EXISTE UM PERFIL COM ESTE NOME');
+          return;
+        }
+        checklistProfiles[newName] = JSON.parse(JSON.stringify(checklists));
+        activeChecklistProfile = newName;
+        checklists = checklistProfiles[newName];
+        showToast(`PERFIL "${newName}" DUPLICADO`);
+      } else {
+        if (checklistProfiles[newName]) {
+          showToast('JÁ EXISTE UM PERFIL COM ESTE NOME');
+          return;
+        }
+        checklistProfiles[newName] = {
+          'PRÉ-VOO': [],
+          'ACIONAMENTO': [],
+          'ANTES DECOL.': [],
+          'CRUZEIRO': [],
+          'POUSO': []
+        };
+        activeChecklistProfile = newName;
+        checklists = checklistProfiles[newName];
+        activeChecklistTab = 'PRÉ-VOO';
+        showToast(`NOVO PERFIL "${newName}" CRIADO`);
+      }
+
+      closeProfileNameBar();
+      saveChecklistsToStorage();
+      renderChecklistView();
+    }
+
+    function deleteCurrentChecklistProfile() {
+      const names = Object.keys(checklistProfiles);
+      if (names.length <= 1) {
+        showToast('MANTENHA AO MENOS UM PERFIL SALVO');
+        return;
+      }
+      const deleted = activeChecklistProfile;
+      delete checklistProfiles[deleted];
+      activeChecklistProfile = Object.keys(checklistProfiles)[0];
+      checklists = checklistProfiles[activeChecklistProfile];
+      activeChecklistTab = Object.keys(checklists)[0] || 'PRÉ-VOO';
+      saveChecklistsToStorage();
+      renderChecklistView();
+      showToast(`PERFIL "${deleted}" EXCLUÍDO`);
     }
 
     function toggleChecklistEditMode() {
@@ -2270,6 +2484,13 @@
     }
 
     function renderChecklistView() {
+      const profileSelect = document.getElementById('chk-profile-select');
+      if (profileSelect) {
+        profileSelect.innerHTML = Object.keys(checklistProfiles)
+          .map(pName => `<option value="${pName.replace(/"/g, '&quot;')}" ${pName === activeChecklistProfile ? 'selected' : ''}>${pName}</option>`)
+          .join('');
+      }
+
       const tabsContainer = document.getElementById('chk-tabs');
       const phases = Object.keys(checklists);
       if (!phases.includes(activeChecklistTab) && phases.length > 0) {
