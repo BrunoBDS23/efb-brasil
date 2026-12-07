@@ -313,6 +313,7 @@
               <input type="text" id="wms-input-enrc-low" onchange="saveManualWmsLayers()" class="w-full bg-cockpit-black border border-slate-700 rounded px-1.5 py-1 font-mono text-[9px] text-white" />
               <label class="block font-mono text-[8px] text-slate-400">ENRC HIGH LAYER</label>
               <input type="text" id="wms-input-enrc-high" onchange="saveManualWmsLayers()" class="w-full bg-cockpit-black border border-slate-700 rounded px-1.5 py-1 font-mono text-[9px] text-white" />
+              <div id="wms-discovered-chips" class="max-h-24 overflow-y-auto flex flex-wrap gap-1 pt-1"></div>
             </div>
             <p id="wms-layer-status" class="font-mono text-[9px] text-slate-400 break-words leading-tight pt-0.5">WMS: aguardando seleção</p>
           </div>
@@ -1126,6 +1127,7 @@
       enrc_low: 'ICA:enrc_l',
       enrc_high: 'ICA:enrc_h'
     };
+    let discoveredWmsNames = [];
     let aircraftMarker = null;
     let trackVectorLine = null;
     let courseLine = null;
@@ -1427,7 +1429,18 @@
     }
 
     function buildWmsLayer(layerName, opacity) {
-      const layer = L.tileLayer.wms('https://geoaisweb.decea.mil.br/geoserver/ICA/wms', {
+      const baseWmsUrl = 'https://geoaisweb.decea.mil.br/geoserver/ICA/wms';
+      const WmsProxyLayer = L.TileLayer.WMS.extend({
+        getTileUrl: function (coords) {
+          const rawUrl = L.TileLayer.WMS.prototype.getTileUrl.call(this, coords);
+          if (workerConfig && workerConfig.url) {
+            return `${workerConfig.url}/?area=wms&target=${encodeURIComponent(rawUrl)}`;
+          }
+          return rawUrl;
+        }
+      });
+
+      const layer = new WmsProxyLayer(baseWmsUrl, {
         layers: layerName,
         format: 'image/png',
         transparent: true,
@@ -1440,15 +1453,15 @@
         errorCount += 1;
         const statusEl = document.getElementById('wms-layer-status');
         if (statusEl) {
-          statusEl.textContent = `WMS FALHOU (${errorCount} tiles) p/ "${layerName}". Use "DETECTAR CAMADAS WMS".`;
+          statusEl.textContent = `WMS FALHOU (${errorCount} tiles) p/ "${layerName}". Clique em "NOMES" para testar outra camada.`;
           statusEl.className = 'font-mono text-[9px] text-cockpit-red break-words leading-tight pt-0.5';
         }
       });
 
       layer.on('tileload', () => {
         const statusEl = document.getElementById('wms-layer-status');
-        if (statusEl && statusEl.textContent.includes('FALHOU')) {
-          statusEl.textContent = `WMS OK: ${layerName}`;
+        if (statusEl && !statusEl.textContent.startsWith('WMS ATIVO:')) {
+          statusEl.textContent = `WMS ATIVO: ${layerName} ${workerConfig.url ? '(via Worker)' : '(direto)'}`;
           statusEl.className = 'font-mono text-[9px] text-cockpit-green break-words leading-tight pt-0.5';
         }
       });
@@ -1496,20 +1509,23 @@
           .map(n => n.textContent.trim())
           .filter(Boolean);
 
-        const wacMatch = names.find(n => /wac/i.test(n));
-        const enrcLowMatch = names.filter(n => /enrc.*(l|low|inf)/i.test(n)).slice(0, 4).join(',');
-        const enrcHighMatch = names.filter(n => /enrc.*(h|high|sup)/i.test(n)).slice(0, 4).join(',');
+        discoveredWmsNames = names;
+        const wacMatches = names.filter(n => /wac/i.test(n));
+        const enrcLowMatches = names.filter(n => /enrc.*(l|low|inf)/i.test(n));
+        const enrcHighMatches = names.filter(n => /enrc.*(h|high|sup)/i.test(n));
 
-        if (wacMatch) customWmsLayerNames.wac = wacMatch;
-        if (enrcLowMatch) customWmsLayerNames.enrc_low = enrcLowMatch;
-        if (enrcHighMatch) customWmsLayerNames.enrc_high = enrcHighMatch;
+        // Evita selecionar camada grupo abstrata se houver folhas reais, mas mantém fallback
+        if (wacMatches.length) customWmsLayerNames.wac = wacMatches[wacMatches.length - 1];
+        if (enrcLowMatches.length) customWmsLayerNames.enrc_low = enrcLowMatches.slice(0, 6).join(',');
+        if (enrcHighMatches.length) customWmsLayerNames.enrc_high = enrcHighMatches.slice(0, 6).join(',');
 
         localStorage.setItem('efb_brasil_wms_layers_v1', JSON.stringify(customWmsLayerNames));
         syncManualWmsInputs();
+        renderDiscoveredWmsChips();
         rebuildChartOverlays();
 
         if (statusEl) {
-          statusEl.textContent = `Encontrado ${names.length} camadas. WAC=${customWmsLayerNames.wac} | LOW=${customWmsLayerNames.enrc_low}`;
+          statusEl.textContent = `Encontrado ${names.length} camadas. Clique em "NOMES" para ver/escolher qualquer camada.`;
           statusEl.className = 'font-mono text-[9px] text-cockpit-green break-words leading-tight pt-0.5';
         }
         showToast('CAMADAS WMS ATUALIZADAS');
@@ -1520,6 +1536,36 @@
         }
         showToast('FALHA AO LER CAPABILITIES WMS');
       }
+    }
+
+    function renderDiscoveredWmsChips() {
+      const box = document.getElementById('wms-discovered-chips');
+      if (!box) return;
+      const relevant = discoveredWmsNames.filter(n => /wac|enrc|arc|rea|reh/i.test(n));
+      const list = relevant.length ? relevant : discoveredWmsNames.slice(0, 20);
+      box.innerHTML = list.map(name => `
+        <button type="button" onclick="applyDiscoveredLayerName('${name.replace(/'/g, "\\'")}')" class="bg-cockpit-black border border-slate-700 hover:border-cockpit-cyan rounded px-1.5 py-0.5 font-mono text-[8px] text-cockpit-cyan truncate max-w-full" title="${name}">
+          ${name}
+        </button>
+      `).join('');
+    }
+
+    function applyDiscoveredLayerName(name) {
+      if (/enrc.*(h|high|sup)/i.test(name)) {
+        customWmsLayerNames.enrc_high = name;
+        activeChartOverlayKey = 'enrc_high';
+      } else if (/enrc/i.test(name)) {
+        customWmsLayerNames.enrc_low = name;
+        activeChartOverlayKey = 'enrc_low';
+      } else {
+        customWmsLayerNames.wac = name;
+        activeChartOverlayKey = 'wac';
+      }
+      localStorage.setItem('efb_brasil_wms_layers_v1', JSON.stringify(customWmsLayerNames));
+      syncManualWmsInputs();
+      rebuildChartOverlays();
+      updateMapLayerButtonsUI();
+      showToast(`TESTANDO CAMADA: ${name}`);
     }
 
     function renderAirspacesOnMap() {
