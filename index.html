@@ -267,7 +267,7 @@
           <button onclick="zoomMap(1)" class="garmin-btn w-11 h-11 rounded-xl flex items-center justify-center font-mono text-xl font-extrabold text-white" title="Zoom In">+</button>
           <button onclick="zoomMap(-1)" class="garmin-btn w-11 h-11 rounded-xl flex items-center justify-center font-mono text-xl font-extrabold text-white" title="Zoom Out">−</button>
           <button onclick="toggleMapLayerMenu()" id="btn-map-layers" class="garmin-btn garmin-btn-active w-11 h-11 rounded-xl flex flex-col items-center justify-center" title="Cartas WAC / ENRC / Base">
-            <span class="font-mono text-[9px] font-extrabold text-cockpit-amber" id="active-map-badge">DARK</span>
+            <span class="font-mono text-[9px] font-extrabold text-cockpit-amber" id="active-map-badge">TOPO</span>
             <span class="font-mono text-[8px] text-slate-300">CARTA</span>
           </button>
           <button onclick="toggleAirspacesLayer()" id="btn-airspace-toggle" class="garmin-btn garmin-btn-active w-11 h-11 rounded-xl flex flex-col items-center justify-center" title="Espaços Aéreos TMA/CTR">
@@ -292,8 +292,7 @@
 
           <div class="space-y-1">
             <span class="block font-mono text-[9px] text-slate-400">MAPA BASE</span>
-            <button onclick="setBaseMapLayer('dark')" id="base-btn-dark" class="garmin-btn garmin-btn-active w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-white">● ESCURO (OLED COCKPIT)</button>
-            <button onclick="setBaseMapLayer('topo')" id="base-btn-topo" class="garmin-btn w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-slate-300">○ RELEVO / TOPO (VFR)</button>
+            <button onclick="setBaseMapLayer('topo')" id="base-btn-topo" class="garmin-btn garmin-btn-active w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-white">● RELEVO / TOPO (VFR)</button>
             <button onclick="setBaseMapLayer('sat')" id="base-btn-sat" class="garmin-btn w-full px-2.5 py-1.5 rounded-lg font-mono text-[11px] font-bold text-left text-slate-300">○ SATÉLITE / HÍBRIDO</button>
           </div>
 
@@ -1122,7 +1121,7 @@
     let currentChartWmsLayer = null;
     let baseLayersDict = {};
     let chartOverlaysDict = {};
-    let activeBaseKey = 'dark';
+    let activeBaseKey = 'topo';
     let activeChartOverlayKey = 'none';
     let customWmsLayerNames = JSON.parse(localStorage.getItem('efb_brasil_wms_layers_v1')) || {
       wac: 'ICA:wac',
@@ -1257,17 +1256,16 @@
         maxZoom: 18
       });
 
-      // Fallback automático para OpenStreetMap caso CartoDB Dark não carregue
-      let darkTileLoaded = false;
-      darkTiles.on('tileload', () => { darkTileLoaded = true; });
-      darkTiles.on('tileerror', () => {
-        if (!darkTileLoaded && activeBaseKey === 'dark') {
+      // Fallback automático para OpenStreetMap caso Esri Topo não carregue
+      let topoTileLoaded = false;
+      topoTiles.on('tileload', () => { topoTileLoaded = true; });
+      topoTiles.on('tileerror', () => {
+        if (!topoTileLoaded && activeBaseKey === 'topo') {
           osmStandard.addTo(map);
         }
       });
 
       baseLayersDict = {
-        dark: darkTiles,
         topo: topoTiles,
         sat: satTiles
       };
@@ -1275,7 +1273,7 @@
       // Camadas WMS Oficiais de Cartas Aeronáuticas DECEA (GeoAISWEB)
       rebuildChartOverlays();
 
-      currentBaseLayer = baseLayersDict.dark;
+      currentBaseLayer = baseLayersDict.topo;
       currentBaseLayer.addTo(map);
 
       airspacesGroup = L.layerGroup().addTo(map);
@@ -1370,7 +1368,7 @@
     }
 
     function updateMapLayerButtonsUI() {
-      ['dark', 'topo', 'sat'].forEach(k => {
+      ['topo', 'sat'].forEach(k => {
         const btn = document.getElementById(`base-btn-${k}`);
         if (!btn) return;
         const active = activeBaseKey === k;
