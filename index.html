@@ -274,11 +274,12 @@
             <span class="font-mono text-[9px] font-extrabold text-cockpit-cyan">TMA</span>
             <span class="font-mono text-[8px] text-slate-300">CTR</span>
           </button>
-          <button onclick="centerAircraft()" class="garmin-btn w-11 h-11 rounded-xl flex items-center justify-center" title="Centralizar Aeronave">
-            <svg class="w-5 h-5 text-cockpit-amber" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <button onclick="centerAircraft()" id="btn-center-aircraft" class="garmin-btn garmin-btn-active w-11 h-11 rounded-xl flex flex-col items-center justify-center" title="Centralizar e Fixar na Aeronave">
+            <svg class="w-4 h-4 text-cockpit-amber" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <circle cx="12" cy="12" r="3"/>
               <path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>
             </svg>
+            <span id="center-lock-label" class="font-mono text-[7px] font-extrabold text-cockpit-amber mt-0.5">FIXO</span>
           </button>
         </div>
 
@@ -1111,6 +1112,7 @@
       activeDestIcao: 'SWPY',
       showAirspaces: true,
       showVerticalProfile: false,
+      autoFollowAircraft: true,
       currentView: 'map'
     };
 
@@ -1319,6 +1321,14 @@
       renderWaypointsOnMap();
       updateMapGeometry();
 
+      // Desativa fixação automática quando o piloto arrasta o mapa manualmente
+      map.on('dragstart', () => {
+        if (state.autoFollowAircraft) {
+          setAutoFollowAircraft(false);
+          showToast('PAN LIVRE • TOQUE NO ALVO PARA FIXAR');
+        }
+      });
+
       // Garante recálculo do tamanho do container no iPhone Safari / PWA
       setTimeout(() => map && map.invalidateSize(), 150);
       setTimeout(() => map && map.invalidateSize(), 600);
@@ -1514,10 +1524,19 @@
         const enrcLowMatches = names.filter(n => /enrc.*(l|low|inf)/i.test(n));
         const enrcHighMatches = names.filter(n => /enrc.*(h|high|sup)/i.test(n));
 
-        // Evita selecionar camada grupo abstrata se houver folhas reais, mas mantém fallback
-        if (wacMatches.length) customWmsLayerNames.wac = wacMatches[wacMatches.length - 1];
-        if (enrcLowMatches.length) customWmsLayerNames.enrc_low = enrcLowMatches.slice(0, 6).join(',');
-        if (enrcHighMatches.length) customWmsLayerNames.enrc_high = enrcHighMatches.slice(0, 6).join(',');
+        // Combina todas as folhas WAC / ENRC para cobrir o mapa inteiro do Brasil
+        const filterLeafSheets = (arr) => {
+          const sheets = arr.filter(n => /[_-]\d/.test(n) || n.split(':').pop().length > 6);
+          return sheets.length ? sheets : arr;
+        };
+
+        const wacAll = filterLeafSheets(wacMatches);
+        const lowAll = filterLeafSheets(enrcLowMatches);
+        const highAll = filterLeafSheets(enrcHighMatches);
+
+        if (wacAll.length) customWmsLayerNames.wac = wacAll.join(',');
+        if (lowAll.length) customWmsLayerNames.enrc_low = lowAll.join(',');
+        if (highAll.length) customWmsLayerNames.enrc_high = highAll.join(',');
 
         localStorage.setItem('efb_brasil_wms_layers_v1', JSON.stringify(customWmsLayerNames));
         syncManualWmsInputs();
@@ -1525,10 +1544,10 @@
         rebuildChartOverlays();
 
         if (statusEl) {
-          statusEl.textContent = `Encontrado ${names.length} camadas. Clique em "NOMES" para ver/escolher qualquer camada.`;
+          statusEl.textContent = `Mosaico nacional configurado (${wacAll.length} WAC • ${lowAll.length} ENRC-L • ${highAll.length} ENRC-H).`;
           statusEl.className = 'font-mono text-[9px] text-cockpit-green break-words leading-tight pt-0.5';
         }
-        showToast('CAMADAS WMS ATUALIZADAS');
+        showToast('MOSAICO NACIONAL WAC/ENRC ATUALIZADO');
       } catch (err) {
         if (statusEl) {
           statusEl.textContent = `Erro GetCapabilities: ${err.message}. Use "NOMES" para digitar o nome da camada.`;
@@ -1669,8 +1688,23 @@
       if (map) map.setZoom(map.getZoom() + delta);
     }
 
+    function setAutoFollowAircraft(locked) {
+      state.autoFollowAircraft = locked;
+      const btn = document.getElementById('btn-center-aircraft');
+      const lbl = document.getElementById('center-lock-label');
+      if (btn) btn.classList.toggle('garmin-btn-active', locked);
+      if (lbl) {
+        lbl.textContent = locked ? 'FIXO' : 'LIVRE';
+        lbl.className = locked
+          ? 'font-mono text-[7px] font-extrabold text-cockpit-amber mt-0.5'
+          : 'font-mono text-[7px] font-extrabold text-slate-400 mt-0.5';
+      }
+    }
+
     function centerAircraft() {
+      setAutoFollowAircraft(true);
       if (map) map.setView([state.lat, state.lon], map.getZoom());
+      showToast('MAPA FIXADO NA AERONAVE');
     }
 
     function toggleAirspacesLayer() {
@@ -1855,7 +1889,9 @@
           state.gpsAccuracyM = Math.round(pos.coords.accuracy || 5);
           document.getElementById('gps-acc-label').textContent = `±${state.gpsAccuracyM}M`;
           updateHUDAndCalculations();
-          centerAircraft();
+          if (state.autoFollowAircraft) {
+            map && map.panTo([state.lat, state.lon], { animate: false });
+          }
         },
         () => {
           showToast('PERMISSÃO DE GPS NEGADA OU SEM SINAL');
@@ -1938,6 +1974,9 @@
       document.getElementById('cdi-xtk-label').textContent = `XTK ${Math.abs(xtkNM).toFixed(2)} NM ${xtkNM > 0.02 ? 'L' : xtkNM < -0.02 ? 'R' : ''}`;
 
       updateMapGeometry();
+      if (state.autoFollowAircraft && map) {
+        map.panTo([state.lat, state.lon], { animate: false });
+      }
       if (state.showVerticalProfile) drawVerticalProfile();
     }
 
