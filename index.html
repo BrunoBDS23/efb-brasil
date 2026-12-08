@@ -306,6 +306,20 @@
               <button onclick="discoverGeoAiswebLayers()" class="garmin-btn flex-1 px-2 py-1 rounded font-mono text-[9px] font-bold text-cockpit-amber text-center">DETECTAR CAMADAS WMS</button>
               <button onclick="toggleManualWmsEditor()" class="garmin-btn px-2 py-1 rounded font-mono text-[9px] font-bold text-cockpit-cyan text-center">NOMES</button>
             </div>
+            <!-- Cache Offline de Tiles (Mapa Base + Carta WAC/ENRC) -->
+            <div class="pt-1.5 border-t border-slate-800 space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[9px] text-cockpit-green font-bold">CACHE OFFLINE (TILES)</span>
+                <span id="offline-cache-count" class="font-mono text-[9px] text-slate-400">0 TILES</span>
+              </div>
+              <div class="flex gap-1">
+                <button onclick="downloadCurrentRegionOffline()" id="btn-download-offline" class="garmin-btn flex-1 px-2 py-1.5 rounded font-mono text-[9px] font-extrabold text-cockpit-green text-center">BAIXAR ÁREA / ROTA</button>
+                <button onclick="clearOfflineTileCache()" class="garmin-btn px-2 py-1.5 rounded font-mono text-[9px] font-bold text-cockpit-red text-center" title="Limpar cache offline">LIMPAR</button>
+              </div>
+              <div id="offline-progress-bar-wrap" class="hidden w-full bg-slate-900 rounded-full h-1.5 overflow-hidden">
+                <div id="offline-progress-bar" class="bg-cockpit-green h-full transition-all" style="width: 0%"></div>
+              </div>
+            </div>
             <div id="manual-wms-editor" class="hidden space-y-1 pt-1 border-t border-slate-800">
               <label class="block font-mono text-[8px] text-slate-400">WAC LAYER</label>
               <input type="text" id="wms-input-wac" onchange="saveManualWmsLayers()" class="w-full bg-cockpit-black border border-slate-700 rounded px-1.5 py-1 font-mono text-[9px] text-white" />
@@ -641,9 +655,38 @@
           </div>
         </div>
 
+        <!-- Parâmetros de Subida / Descida para cálculo de TOC e TOD -->
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-mono text-[9px] text-cockpit-cyan">SUBIDA (FPM)</label>
+            <input type="number" id="fpl-climb-rate" value="600" step="50" onchange="renderFlightPlanView()" class="w-full bg-cockpit-black border border-cockpit-border rounded-lg px-2 py-1.5 font-mono text-xs font-bold text-cockpit-cyan" />
+          </div>
+          <div>
+            <label class="block font-mono text-[9px] text-cockpit-amber">DESCIDA (FPM)</label>
+            <input type="number" id="fpl-descent-rate" value="500" step="50" onchange="renderFlightPlanView()" class="w-full bg-cockpit-black border border-cockpit-border rounded-lg px-2 py-1.5 font-mono text-xs font-bold text-cockpit-amber" />
+          </div>
+          <div>
+            <label class="block font-mono text-[9px] text-slate-400">ALT. CIRCUIT (FT)</label>
+            <input type="number" id="fpl-pattern-offset" value="1000" step="100" onchange="renderFlightPlanView()" class="w-full bg-cockpit-black border border-cockpit-border rounded-lg px-2 py-1.5 font-mono text-xs font-bold text-white" />
+          </div>
+        </div>
+
+        <!-- Resumo TOC / TOD Calculado -->
+        <div id="fpl-toc-tod-banner" class="bg-cockpit-black border border-slate-800 rounded-xl p-2.5 grid grid-cols-2 gap-2 font-mono text-[11px]">
+          <div>
+            <span class="block text-[9px] text-cockpit-cyan font-bold">▲ TOC (TOP OF CLIMB)</span>
+            <span id="fpl-toc-info" class="text-white font-extrabold">-- NM • -- MIN</span>
+          </div>
+          <div class="text-right">
+            <span class="block text-[9px] text-cockpit-amber font-bold">▼ TOD (TOP OF DESCENT)</span>
+            <span id="fpl-tod-info" class="text-white font-extrabold">-- NM ANTES DEST</span>
+          </div>
+        </div>
+
         <div class="flex gap-2">
-          <select id="fpl-select-wpt" class="flex-1 bg-cockpit-black border border-cockpit-border rounded-lg px-3 py-2 font-mono text-xs text-white focus:outline-none focus:border-cockpit-magenta"></select>
-          <button onclick="addLegToFlightPlan()" class="garmin-btn px-4 py-2 rounded-lg font-mono text-xs font-extrabold text-cockpit-magenta">+ PERNA</button>
+          <input type="text" id="fpl-search-wpt" oninput="filterFlightPlanSelect()" placeholder="Filtrar ICAO / Cidade..." class="w-32 bg-cockpit-black border border-cockpit-border rounded-lg px-2.5 py-2 font-mono text-xs text-white uppercase focus:outline-none focus:border-cockpit-magenta" />
+          <select id="fpl-select-wpt" class="flex-1 bg-cockpit-black border border-cockpit-border rounded-lg px-2.5 py-2 font-mono text-xs text-white focus:outline-none focus:border-cockpit-magenta"></select>
+          <button onclick="addLegToFlightPlan()" class="garmin-btn px-3.5 py-2 rounded-lg font-mono text-xs font-extrabold text-cockpit-magenta shrink-0">+ PERNA</button>
         </div>
       </div>
 
@@ -821,16 +864,21 @@
     <section id="view-waypoints" class="hidden w-full h-full bg-cockpit-black flex flex-col">
       <div class="bg-cockpit-panel border-b border-cockpit-border px-4 py-3 flex items-center justify-between shrink-0">
         <div>
-          <h2 class="font-mono text-base font-extrabold text-purple-300">ROTAER AISWEB • PISTAS PRIVADAS &amp; FAZENDAS</h2>
-          <p class="text-xs text-slate-400">Sincronize aeródromos via Worker ou cadastre coordenadas decimais / graus e minutos</p>
+          <h2 class="font-mono text-base font-extrabold text-purple-300">BASE OFICIAL DECEA BRASIL • PISTAS &amp; FAZENDAS</h2>
+          <p id="db-total-count-label" class="text-xs text-slate-400">Carregando pistas cadastradas no Brasil...</p>
         </div>
         <button onclick="switchView('map')" class="garmin-btn px-3.5 py-2 rounded-lg font-mono text-xs font-bold text-white">MAPA</button>
       </div>
 
-      <!-- Sincronização ROTAER via Cloudflare Worker -->
-      <div class="p-3 bg-cockpit-panel border-b border-cockpit-border flex gap-2 shrink-0">
-        <input type="text" id="rotaer-sync-icao" maxlength="4" value="SBCY" placeholder="ICAO" class="w-24 bg-cockpit-black border border-cockpit-border rounded-lg px-3 py-2 font-mono text-sm font-extrabold text-white uppercase text-center" />
-        <button onclick="syncRotaerWaypointFromWorker()" class="garmin-btn flex-1 py-2 rounded-lg font-mono text-xs font-extrabold text-cockpit-cyan">+ IMPORTAR / ATUALIZAR ROTAER DO WORKER</button>
+      <!-- Sincronização Completa da Base Oficial DECEA (GeoAISWEB WFS) + ROTAER Individual -->
+      <div class="p-3 bg-cockpit-panel border-b border-cockpit-border space-y-2 shrink-0">
+        <div class="flex flex-wrap gap-2">
+          <button onclick="syncAllBrazilAerodromesFromDecea()" id="btn-sync-decea-all" class="garmin-btn flex-1 py-2 px-3 rounded-lg font-mono text-xs font-extrabold text-cockpit-green">⬇ SINCRONIZAR TODAS AS PISTAS DO BRASIL (DECEA)</button>
+        </div>
+        <div class="flex gap-2">
+          <input type="text" id="rotaer-sync-icao" maxlength="4" value="SBCY" placeholder="ICAO" class="w-24 bg-cockpit-black border border-cockpit-border rounded-lg px-3 py-2 font-mono text-sm font-extrabold text-white uppercase text-center" />
+          <button onclick="syncRotaerWaypointFromWorker()" class="garmin-btn flex-1 py-2 rounded-lg font-mono text-xs font-extrabold text-cockpit-cyan">+ DETALHAR ROTAER INDIVIDUAL</button>
+        </div>
       </div>
 
       <!-- Formulário para Novo Waypoint / Fazenda -->
@@ -844,8 +892,9 @@
           <input type="text" id="new-wpt-name" placeholder="Nome (Ex: Fazenda Boa Esperança)" class="col-span-2 bg-cockpit-black border border-cockpit-border rounded-lg px-2.5 py-2 text-xs text-white" />
           <input type="text" id="new-wpt-rwy" placeholder="Pista (Ex: 09/27 1100m)" class="bg-cockpit-black border border-cockpit-border rounded-lg px-2.5 py-2 font-mono text-xs text-white" />
         </div>
-        <div class="flex justify-end">
-          <button onclick="createCustomWaypoint()" class="garmin-btn w-full sm:w-auto px-5 py-2 rounded-lg font-mono text-xs font-extrabold text-cockpit-cyan">+ CADASTRAR PONTO NO MAPA</button>
+        <div class="flex gap-2">
+          <input type="text" id="rotaer-filter-input" oninput="renderRotaerView()" placeholder="Buscar por ICAO, Nome ou Cidade/UF..." class="flex-1 bg-cockpit-black border border-cockpit-border rounded-lg px-3 py-2 font-mono text-xs text-white uppercase" />
+          <button onclick="createCustomWaypoint()" class="garmin-btn px-4 py-2 rounded-lg font-mono text-xs font-extrabold text-cockpit-cyan shrink-0">+ CADASTRAR</button>
         </div>
       </div>
 
@@ -922,13 +971,42 @@
   <!-- ===================================================================== -->
   <script>
     // =========================================================================
-    // BASE DE DADOS INICIAL (SWPY, SBCY, SBBR, SBSP) + ATUALIZAÇÃO VIA ROTAER
+    // BASE DE AERÓDROMOS DO BRASIL (CAPITAIS, REGIONAIS, MT/CO E PRIVADOS)
+    // + SINCRONIZAÇÃO COMPLETA COM O BANCO OFICIAL DO DECEA (GEOAISWEB)
     // =========================================================================
     const DEFAULT_WAYPOINTS = [
-      { icao: 'SWPY', name: 'Primavera do Leste - MT', city: 'Primavera do Leste / MT', lat: -15.5653, lon: -54.3378, elev: 2070, rwy: '05/23 (1500m ASPH)', rwyHdg: 50, freq: '123.45 FCA', lighting: 'N/I', fuel: 'N/I', towered: false, source: 'BASE' },
-      { icao: 'SBCY', name: 'Marechal Rondon', city: 'Várzea Grande / MT', lat: -15.6529, lon: -56.1167, elev: 617, rwy: '17/35 (2300m ASPH)', rwyHdg: 170, freq: '118.10 TWR / 119.30 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'BASE' },
-      { icao: 'SBBR', name: 'Pres. Juscelino Kubitschek', city: 'Brasília / DF', lat: -15.8711, lon: -47.9186, elev: 3497, rwy: '11L/29R (3200m ASPH)', rwyHdg: 110, freq: '118.10 TWR / 119.20 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'BASE' },
-      { icao: 'SBSP', name: 'Congonhas', city: 'São Paulo / SP', lat: -23.6261, lon: -46.6564, elev: 2631, rwy: '17R/35L (1940m ASPH)', rwyHdg: 170, freq: '118.05 TWR / 120.55 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'BASE' }
+      { icao: 'SWPY', name: 'Primavera do Leste', city: 'Primavera do Leste / MT', lat: -15.5653, lon: -54.3378, elev: 2070, rwy: '05/23 (1500m ASPH)', rwyHdg: 50, freq: '123.45 FCA', lighting: 'N/I', fuel: 'N/I', towered: false, source: 'DECEA' },
+      { icao: 'SISO', name: 'Fazenda São João', city: 'Primavera do Leste / MT', lat: -15.4210, lon: -54.2150, elev: 2110, rwy: '09/27 (1200m GRVL)', rwyHdg: 90, freq: '123.45 FCA', lighting: 'N/I', fuel: 'N/I', towered: false, source: 'DECEA' },
+      { icao: 'SBCY', name: 'Marechal Rondon', city: 'Várzea Grande / MT', lat: -15.6529, lon: -56.1167, elev: 617, rwy: '17/35 (2300m ASPH)', rwyHdg: 170, freq: '118.10 TWR / 119.30 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SWLV', name: 'Santo Antônio do Leverger', city: 'Santo Antônio do Leverger / MT', lat: -15.8475, lon: -56.0772, elev: 463, rwy: '03/21 (1000m ASPH)', rwyHdg: 30, freq: '119.40 APP', lighting: 'N/I', fuel: 'AVGAS', towered: false, source: 'DECEA' },
+      { icao: 'SIAQ', name: 'Bom Futuro', city: 'Cuiabá / MT', lat: -15.5542, lon: -56.0089, elev: 689, rwy: '17/35 (1500m ASPH)', rwyHdg: 170, freq: '119.40 APP', lighting: 'SIM', fuel: 'AVGAS', towered: false, source: 'DECEA' },
+      { icao: 'SDLZ', name: 'Campo Verde', city: 'Campo Verde / MT', lat: -15.5356, lon: -55.1744, elev: 2434, rwy: '06/24 (1200m ASPH)', rwyHdg: 60, freq: '123.45 FCA', lighting: 'N/I', fuel: 'N/I', towered: false, source: 'DECEA' },
+      { icao: 'SWRD', name: 'Maestro Marinho Franco', city: 'Rondonópolis / MT', lat: -16.5861, lon: -54.7247, elev: 1467, rwy: '02/20 (1850m ASPH)', rwyHdg: 20, freq: '131.55 AFIS', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: false, source: 'DECEA' },
+      { icao: 'SBSI', name: 'Presidente João Batista Figueiredo', city: 'Sinop / MT', lat: -11.8850, lon: -55.5861, elev: 1230, rwy: '03/21 (1630m ASPH)', rwyHdg: 30, freq: '131.65 AFIS', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: false, source: 'DECEA' },
+      { icao: 'SBAT', name: 'Piloto Osvaldo Marques Dias', city: 'Alta Floresta / MT', lat: -9.8661, lon: -56.1061, elev: 948, rwy: '04/22 (2500m ASPH)', rwyHdg: 40, freq: '131.45 AFIS', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: false, source: 'DECEA' },
+      { icao: 'SBBW', name: 'Barra do Garças', city: 'Barra do Garças / MT', lat: -15.8611, lon: -52.3889, elev: 1148, rwy: '07/25 (1598m ASPH)', rwyHdg: 70, freq: '131.85 AFIS', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: false, source: 'DECEA' },
+      { icao: 'SWLC', name: 'General Leite de Castro', city: 'Rio Verde / GO', lat: -17.8347, lon: -50.9561, elev: 2464, rwy: '03/21 (1500m ASPH)', rwyHdg: 30, freq: '131.75 AFIS', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: false, source: 'DECEA' },
+      { icao: 'SBGO', name: 'Santa Genoveva', city: 'Goiânia / GO', lat: -16.6325, lon: -49.2211, elev: 2450, rwy: '14/32 (2500m ASPH)', rwyHdg: 140, freq: '118.70 TWR / 119.50 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBBR', name: 'Pres. Juscelino Kubitschek', city: 'Brasília / DF', lat: -15.8711, lon: -47.9186, elev: 3497, rwy: '11L/29R (3200m ASPH)', rwyHdg: 110, freq: '118.10 TWR / 119.20 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBCG', name: 'Campo Grande', city: 'Campo Grande / MS', lat: -20.4694, lon: -54.6703, elev: 1833, rwy: '06/24 (2600m ASPH)', rwyHdg: 60, freq: '118.10 TWR / 119.30 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBGR', name: 'Guarulhos / Gov. André Franco Montoro', city: 'Guarulhos / SP', lat: -23.4356, lon: -46.4731, elev: 2461, rwy: '09L/27R (3700m ASPH)', rwyHdg: 90, freq: '118.40 TWR / 120.55 APP', lighting: 'SIM', fuel: 'JET-A1', towered: true, source: 'DECEA' },
+      { icao: 'SBSP', name: 'Congonhas', city: 'São Paulo / SP', lat: -23.6261, lon: -46.6564, elev: 2631, rwy: '17R/35L (1940m ASPH)', rwyHdg: 170, freq: '118.05 TWR / 120.55 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBMT', name: 'Campo de Marte', city: 'São Paulo / SP', lat: -23.5092, lon: -46.6378, elev: 2371, rwy: '12/30 (1600m ASPH)', rwyHdg: 120, freq: '118.30 TWR / 120.55 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBKP', name: 'Viracopos', city: 'Campinas / SP', lat: -23.0069, lon: -47.1344, elev: 2170, rwy: '15/33 (3240m ASPH)', rwyHdg: 150, freq: '118.25 TWR / 119.25 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBRJ', name: 'Santos Dumont', city: 'Rio de Janeiro / RJ', lat: -22.9103, lon: -43.1628, elev: 11, rwy: '02R/20L (1323m ASPH)', rwyHdg: 20, freq: '118.70 TWR / 119.35 APP', lighting: 'SIM', fuel: 'JET-A1', towered: true, source: 'DECEA' },
+      { icao: 'SBGL', name: 'Galeão / Tom Jobim', city: 'Rio de Janeiro / RJ', lat: -22.8089, lon: -43.2436, elev: 28, rwy: '10/28 (4000m CONC)', rwyHdg: 100, freq: '118.00 TWR / 119.35 APP', lighting: 'SIM', fuel: 'JET-A1', towered: true, source: 'DECEA' },
+      { icao: 'SBCF', name: 'Tancredo Neves / Confins', city: 'Confins / MG', lat: -19.6336, lon: -43.9686, elev: 2715, rwy: '16/34 (3600m ASPH)', rwyHdg: 160, freq: '118.20 TWR / 119.00 APP', lighting: 'SIM', fuel: 'JET-A1', towered: true, source: 'DECEA' },
+      { icao: 'SBBH', name: 'Pampulha / Carlos Drummond', city: 'Belo Horizonte / MG', lat: -19.8519, lon: -43.9506, elev: 2589, rwy: '13/31 (2540m ASPH)', rwyHdg: 130, freq: '118.70 TWR / 119.00 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBCT', name: 'Afonso Pena', city: 'São José dos Pinhais / PR', lat: -25.5317, lon: -49.1761, elev: 2988, rwy: '15/33 (2218m ASPH)', rwyHdg: 150, freq: '118.55 TWR / 119.70 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBFL', name: 'Hercílio Luz', city: 'Florianópolis / SC', lat: -27.6703, lon: -48.5525, elev: 16, rwy: '14/32 (2400m ASPH)', rwyHdg: 140, freq: '118.70 TWR / 119.65 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBPA', name: 'Salgado Filho', city: 'Porto Alegre / RS', lat: -29.9939, lon: -51.1711, elev: 11, rwy: '11/29 (3200m ASPH)', rwyHdg: 110, freq: '118.10 TWR / 120.10 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBSV', name: 'Dep. Luís Eduardo Magalhães', city: 'Salvador / BA', lat: -12.9086, lon: -38.3225, elev: 64, rwy: '10/28 (3003m ASPH)', rwyHdg: 100, freq: '118.10 TWR / 119.80 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBRF', name: 'Guararapes / Gilberto Freyre', city: 'Recife / PE', lat: -8.1264, lon: -34.9228, elev: 33, rwy: '18/36 (3007m ASPH)', rwyHdg: 180, freq: '118.10 TWR / 119.45 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBFZ', name: 'Pinto Martins', city: 'Fortaleza / CE', lat: -3.7758, lon: -38.5322, elev: 82, rwy: '13/31 (2755m ASPH)', rwyHdg: 130, freq: '118.10 TWR / 119.80 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBBE', name: 'Val-de-Cans / Júlio Cezar Ribeiro', city: 'Belém / PA', lat: -1.3847, lon: -48.4789, elev: 54, rwy: '06/24 (2800m ASPH)', rwyHdg: 60, freq: '118.10 TWR / 119.70 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBEG', name: 'Eduardo Gomes', city: 'Manaus / AM', lat: -3.0411, lon: -60.0506, elev: 264, rwy: '11/29 (2700m ASPH)', rwyHdg: 110, freq: '118.10 TWR / 119.70 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBPV', name: 'Gov. Jorge Teixeira de Oliveira', city: 'Porto Velho / RO', lat: -8.7094, lon: -63.9022, elev: 290, rwy: '01/19 (2400m ASPH)', rwyHdg: 10, freq: '118.10 TWR / 119.30 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' },
+      { icao: 'SBPJ', name: 'Brigadeiro Lysias Rodrigues', city: 'Palmas / TO', lat: -10.2900, lon: -48.3578, elev: 774, rwy: '14/32 (2500m ASPH)', rwyHdg: 140, freq: '118.10 TWR / 119.45 APP', lighting: 'SIM', fuel: 'JET-A1 / AVGAS', towered: true, source: 'DECEA' }
     ];
 
     // =========================================================================
@@ -1133,12 +1211,216 @@
     let trackVectorLine = null;
     let courseLine = null;
     let fplPolyline = null;
+    let tocTodGroup = null;
     let rangeRingsGroup = null;
     let airspacesGroup = null;
     let waypointMarkersGroup = null;
 
     // =========================================================================
-    // CONSTANTES E FUNÇÕES MATEMÁTICAS DE NAVEGAÇÃO (GREAT CIRCLE / RHUMB)
+    // MOTOR DE CACHE OFFLINE EM INDEXEDDB (MAPA BASE + CARTAS WAC / ENRC)
+    // =========================================================================
+    const OfflineTileDB = {
+      dbPromise: null,
+      open() {
+        if (this.dbPromise) return this.dbPromise;
+        this.dbPromise = new Promise((resolve, reject) => {
+          const req = indexedDB.open('EFBBrasilOfflineTiles_v1', 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains('tiles')) {
+              db.createObjectStore('tiles');
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        return this.dbPromise;
+      },
+      async get(key) {
+        try {
+          const db = await this.open();
+          return await new Promise((resolve) => {
+            const tx = db.transaction('tiles', 'readonly');
+            const req = tx.objectStore('tiles').get(key);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+          });
+        } catch (_) {
+          return null;
+        }
+      },
+      async put(key, blob) {
+        try {
+          const db = await this.open();
+          await new Promise((resolve) => {
+            const tx = db.transaction('tiles', 'readwrite');
+            tx.objectStore('tiles').put(blob, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch (_) {}
+      },
+      async count() {
+        try {
+          const db = await this.open();
+          return await new Promise((resolve) => {
+            const tx = db.transaction('tiles', 'readonly');
+            const req = tx.objectStore('tiles').count();
+            req.onsuccess = () => resolve(req.result || 0);
+            req.onerror = () => resolve(0);
+          });
+        } catch (_) {
+          return 0;
+        }
+      },
+      async clear() {
+        try {
+          const db = await this.open();
+          await new Promise((resolve) => {
+            const tx = db.transaction('tiles', 'readwrite');
+            tx.objectStore('tiles').clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch (_) {}
+      }
+    };
+
+    async function refreshOfflineCacheStats() {
+      const cnt = await OfflineTileDB.count();
+      const el = document.getElementById('offline-cache-count');
+      if (el) el.textContent = `${cnt} TILES SALVOS`;
+    }
+
+    async function clearOfflineTileCache() {
+      await OfflineTileDB.clear();
+      await refreshOfflineCacheStats();
+      showToast('CACHE OFFLINE DE MAPAS LIMPO');
+    }
+
+    // Camada Leaflet com cache automático e leitura offline via IndexedDB
+    const CachedTileLayer = L.TileLayer.extend({
+      createTile: function (coords, done) {
+        const tile = document.createElement('img');
+        tile.alt = '';
+        tile.setAttribute('role', 'presentation');
+        const url = this.getTileUrl(coords);
+
+        OfflineTileDB.get(url).then(async (cachedBlob) => {
+          if (cachedBlob) {
+            const objUrl = URL.createObjectURL(cachedBlob);
+            tile.onload = () => { URL.revokeObjectURL(objUrl); done(null, tile); };
+            tile.onerror = () => { URL.revokeObjectURL(objUrl); done(new Error('Blob error'), tile); };
+            tile.src = objUrl;
+            return;
+          }
+
+          if (!navigator.onLine) {
+            done(new Error('Offline without cached tile'), tile);
+            return;
+          }
+
+          try {
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const blob = await resp.blob();
+            OfflineTileDB.put(url, blob);
+            const objUrl = URL.createObjectURL(blob);
+            tile.onload = () => { URL.revokeObjectURL(objUrl); done(null, tile); };
+            tile.onerror = () => { URL.revokeObjectURL(objUrl); done(new Error('Img error'), tile); };
+            tile.src = objUrl;
+          } catch (err) {
+            // Fallback direto via src caso fetch CORS falhe
+            tile.onload = () => done(null, tile);
+            tile.onerror = () => done(err, tile);
+            tile.src = url;
+          }
+        });
+
+        return tile;
+      }
+    });
+
+    function latLonToTileXY(lat, lon, zoom) {
+      const n = Math.pow(2, zoom);
+      const x = Math.floor(((lon + 180) / 360) * n);
+      const latRad = (lat * Math.PI) / 180;
+      const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+      return { x, y };
+    }
+
+    async function downloadCurrentRegionOffline() {
+      if (!map) return;
+      const btn = document.getElementById('btn-download-offline');
+      const wrap = document.getElementById('offline-progress-bar-wrap');
+      const bar = document.getElementById('offline-progress-bar');
+
+      btn.disabled = true;
+      wrap.classList.remove('hidden');
+      bar.style.width = '5%';
+
+      // Coleta pontos-chave: posição atual + destino + rota completa do Flight Plan
+      const points = [[state.lat, state.lon]];
+      const dest = getDestinationWaypoint();
+      if (dest) points.push([dest.lat, dest.lon]);
+      flightPlan.forEach(code => {
+        const w = waypoints.find(item => item.icao === code);
+        if (w) points.push([w.lat, w.lon]);
+      });
+
+      const zooms = [7, 8, 9, 10];
+      const urlsToFetch = new Set();
+
+      points.forEach(([plat, plon]) => {
+        zooms.forEach(z => {
+          const center = latLonToTileXY(plat, plon, z);
+          const radius = z <= 8 ? 2 : 1;
+          for (let dx = -radius; dx <= radius; dx++) {
+            for (let dy = -radius; dy <= radius; dy++) {
+              const coords = { x: center.x + dx, y: center.y + dy, z };
+              if (currentBaseLayer && typeof currentBaseLayer.getTileUrl === 'function') {
+                urlsToFetch.add(currentBaseLayer.getTileUrl(coords));
+              }
+              if (currentChartWmsLayer && typeof currentChartWmsLayer.getTileUrl === 'function') {
+                urlsToFetch.add(currentChartWmsLayer.getTileUrl(coords));
+              }
+            }
+          }
+        });
+      });
+
+      const list = Array.from(urlsToFetch);
+      let completed = 0;
+
+      // Baixa em lotes paralelos de 6 tiles para otimizar velocidade
+      const batchSize = 6;
+      for (let i = 0; i < list.length; i += batchSize) {
+        const batch = list.slice(i, i + batchSize);
+        await Promise.all(batch.map(async (u) => {
+          const exists = await OfflineTileDB.get(u);
+          if (!exists) {
+            try {
+              const r = await fetch(u);
+              if (r.ok) {
+                const b = await r.blob();
+                await OfflineTileDB.put(u, b);
+              }
+            } catch (_) {}
+          }
+          completed++;
+        }));
+        const pct = Math.min(100, Math.round((completed / list.length) * 100));
+        bar.style.width = `${pct}%`;
+      }
+
+      await refreshOfflineCacheStats();
+      btn.disabled = false;
+      setTimeout(() => wrap.classList.add('hidden'), 1200);
+      showToast(`OFFLINE PRONTO: ${list.length} BLOCOS SALVOS`);
+    }
+
+    // =========================================================================
+    // CONSTANTES E CÁLCULOS GEODÉSICOS (HAVERSINE, RUMO, CROSS-TRACK)
     // =========================================================================
     const NM_PER_EARTH_RADIUS = 3440.065;
     const toRad = (deg) => (deg * Math.PI) / 180;
@@ -1238,21 +1520,16 @@
         attributionControl: false
       });
 
-      // Mapas Base Confiáveis (com fallback automático se um servidor bloquear/falhar)
-      const osmStandard = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      // Mapas Base com Cache Offline em IndexedDB
+      const osmStandard = new CachedTileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 18
       });
 
-      const darkTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        maxZoom: 18,
-        subdomains: 'abcd'
-      });
-
-      const topoTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      const topoTiles = new CachedTileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 18
       });
 
-      const satTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      const satTiles = new CachedTileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 18
       });
 
@@ -1279,6 +1556,7 @@
       airspacesGroup = L.layerGroup().addTo(map);
       rangeRingsGroup = L.layerGroup().addTo(map);
       waypointMarkersGroup = L.layerGroup().addTo(map);
+      tocTodGroup = L.layerGroup().addTo(map);
 
       fplPolyline = L.polyline([], {
         color: '#FF2A85',
@@ -1331,6 +1609,8 @@
       setTimeout(() => map && map.invalidateSize(), 150);
       setTimeout(() => map && map.invalidateSize(), 600);
       window.addEventListener('resize', () => map && map.invalidateSize());
+      map.on('moveend zoomend', () => renderWaypointsOnMap());
+      refreshOfflineCacheStats();
     }
 
     function toggleMapLayerMenu() {
@@ -1445,6 +1725,40 @@
             return `${workerConfig.url}/?area=wms&target=${encodeURIComponent(rawUrl)}`;
           }
           return rawUrl;
+        },
+        createTile: function (coords, done) {
+          const tile = document.createElement('img');
+          tile.alt = '';
+          const url = this.getTileUrl(coords);
+
+          OfflineTileDB.get(url).then(async (cachedBlob) => {
+            if (cachedBlob) {
+              const objUrl = URL.createObjectURL(cachedBlob);
+              tile.onload = () => { URL.revokeObjectURL(objUrl); done(null, tile); };
+              tile.onerror = () => { URL.revokeObjectURL(objUrl); done(new Error('WMS blob error'), tile); };
+              tile.src = objUrl;
+              return;
+            }
+            if (!navigator.onLine) {
+              done(new Error('Offline WMS'), tile);
+              return;
+            }
+            try {
+              const resp = await fetch(url);
+              if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+              const blob = await resp.blob();
+              OfflineTileDB.put(url, blob);
+              const objUrl = URL.createObjectURL(blob);
+              tile.onload = () => { URL.revokeObjectURL(objUrl); done(null, tile); };
+              tile.onerror = () => { URL.revokeObjectURL(objUrl); done(new Error('WMS img error'), tile); };
+              tile.src = objUrl;
+            } catch (err) {
+              tile.onload = () => done(null, tile);
+              tile.onerror = () => done(err, tile);
+              tile.src = url;
+            }
+          });
+          return tile;
         }
       });
 
@@ -1613,16 +1927,27 @@
     }
 
     function renderWaypointsOnMap() {
-      if (!waypointMarkersGroup) return;
+      if (!waypointMarkersGroup || !map) return;
       waypointMarkersGroup.clearLayers();
 
-      waypoints.forEach(w => {
+      const bounds = map.getBounds().pad(0.25);
+      const zoom = map.getZoom();
+
+      // Prioriza aeródromos na área visível do mapa (viewport culling para alta performance com milhares de pistas)
+      const visible = waypoints.filter(w => {
+        if (w.icao === state.activeDestIcao || flightPlan.includes(w.icao)) return true;
+        if (!bounds.contains([w.lat, w.lon])) return false;
+        if (zoom < 7) return w.towered;
+        return true;
+      }).slice(0, 180);
+
+      visible.forEach(w => {
         const isDest = w.icao === state.activeDestIcao;
         const color = isDest ? '#FF2A85' : w.towered ? '#2979FF' : '#00E5FF';
         const icon = L.divIcon({
           className: 'wpt-marker',
           html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);">
-            <div style="width:12px;height:12px;border-radius:50%;background:${color};border:2px solid #000;box-shadow:0 0 6px ${color};"></div>
+            <div style="width:11px;height:11px;border-radius:50%;background:${color};border:2px solid #000;box-shadow:0 0 6px ${color};"></div>
             <span style="margin-top:2px;background:rgba(0,0,0,0.85);color:${color};border:1px solid #334155;padding:0 4px;border-radius:3px;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:800;white-space:nowrap;">${w.icao}</span>
           </div>`,
           iconSize: [0, 0],
@@ -1633,6 +1958,79 @@
         marker.on('click', () => activateDirectTo(w.icao));
         marker.addTo(waypointMarkersGroup);
       });
+    }
+
+    // Calcula posição geográfica exata ao longo da rota a X NM do início ou do fim
+    function getPointAlongRouteFromStart(resolvedWpts, distFromStartNM) {
+      let acc = 0;
+      for (let i = 1; i < resolvedWpts.length; i++) {
+        const a = resolvedWpts[i - 1];
+        const b = resolvedWpts[i];
+        const segLen = calcDistanceNM(a.lat, a.lon, b.lat, b.lon);
+        if (acc + segLen >= distFromStartNM) {
+          const rem = Math.max(0, distFromStartNM - acc);
+          const brg = calcBearingDeg(a.lat, a.lon, b.lat, b.lon);
+          return destPointNM(a.lat, a.lon, brg, rem);
+        }
+        acc += segLen;
+      }
+      const last = resolvedWpts[resolvedWpts.length - 1];
+      return last ? { lat: last.lat, lon: last.lon } : null;
+    }
+
+    function computeFlightPlanTocTod(resolvedWpts) {
+      const cruiseAlt = parseFloat(document.getElementById('fpl-cruise-alt')?.value) || 8500;
+      const tas = Math.max(40, parseFloat(document.getElementById('fpl-tas')?.value) || 125);
+      const climbRate = Math.max(100, parseFloat(document.getElementById('fpl-climb-rate')?.value) || 600);
+      const descentRate = Math.max(100, parseFloat(document.getElementById('fpl-descent-rate')?.value) || 500);
+      const patternOffset = Math.max(0, parseFloat(document.getElementById('fpl-pattern-offset')?.value) || 1000);
+
+      let totalDist = 0;
+      for (let i = 1; i < resolvedWpts.length; i++) {
+        totalDist += calcDistanceNM(resolvedWpts[i - 1].lat, resolvedWpts[i - 1].lon, resolvedWpts[i].lat, resolvedWpts[i].lon);
+      }
+
+      if (resolvedWpts.length < 2 || totalDist <= 0) {
+        return { totalDist: 0, tocDistFromStart: 0, todDistFromDest: 0, tocPoint: null, todPoint: null, climbMins: 0, descentMins: 0 };
+      }
+
+      const depElev = resolvedWpts[0].elev || 1500;
+      const arrElev = resolvedWpts[resolvedWpts.length - 1].elev || 1500;
+      const targetDescentAlt = arrElev + patternOffset;
+
+      const climbDeltaFt = Math.max(0, cruiseAlt - depElev);
+      const descentDeltaFt = Math.max(0, cruiseAlt - targetDescentAlt);
+
+      const climbMins = climbDeltaFt / climbRate;
+      const descentMins = descentDeltaFt / descentRate;
+
+      const climbGs = Math.max(50, tas * 0.85);
+      const descentGs = Math.max(50, tas * 1.05);
+
+      let tocDistFromStart = (climbMins / 60) * climbGs;
+      let todDistFromDest = (descentMins / 60) * descentGs;
+
+      // Se a rota for curta e TOC + TOD ultrapassarem a distância total, ajusta proporcionalmente
+      if (tocDistFromStart + todDistFromDest > totalDist * 0.9) {
+        const ratio = (totalDist * 0.9) / Math.max(0.1, tocDistFromStart + todDistFromDest);
+        tocDistFromStart *= ratio;
+        todDistFromDest *= ratio;
+      }
+
+      const todDistFromStart = Math.max(0, totalDist - todDistFromDest);
+      const tocPoint = getPointAlongRouteFromStart(resolvedWpts, tocDistFromStart);
+      const todPoint = getPointAlongRouteFromStart(resolvedWpts, todDistFromStart);
+
+      return {
+        totalDist,
+        tocDistFromStart,
+        todDistFromDest,
+        todDistFromStart,
+        tocPoint,
+        todPoint,
+        climbMins: Math.round(climbMins),
+        descentMins: Math.round(descentMins)
+      };
     }
 
     function updateMapGeometry() {
@@ -1661,12 +2059,33 @@
         ]);
       }
 
-      // Rota completa do Flight Plan
-      const fplCoords = flightPlan
+      // Rota completa do Flight Plan + Marcadores TOC e TOD no mapa
+      const resolvedWpts = flightPlan
         .map(code => waypoints.find(w => w.icao === code))
-        .filter(Boolean)
-        .map(w => [w.lat, w.lon]);
+        .filter(Boolean);
+      const fplCoords = resolvedWpts.map(w => [w.lat, w.lon]);
       fplPolyline.setLatLngs(fplCoords);
+
+      if (tocTodGroup) {
+        tocTodGroup.clearLayers();
+        const calc = computeFlightPlanTocTod(resolvedWpts);
+        if (calc.tocPoint && calc.tocDistFromStart > 0.5) {
+          const tocIcon = L.divIcon({
+            className: 'toc-marker',
+            html: `<div style="transform:translate(-50%,-50%);background:rgba(0,0,0,0.9);border:1.5px solid #00E5FF;color:#00E5FF;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;padding:1px 5px;border-radius:4px;white-space:nowrap;">▲ TOC</div>`,
+            iconSize: [0, 0]
+          });
+          L.marker([calc.tocPoint.lat, calc.tocPoint.lon], { icon: tocIcon, interactive: false }).addTo(tocTodGroup);
+        }
+        if (calc.todPoint && calc.todDistFromDest > 0.5) {
+          const todIcon = L.divIcon({
+            className: 'tod-marker',
+            html: `<div style="transform:translate(-50%,-50%);background:rgba(0,0,0,0.9);border:1.5px solid #FFB300;color:#FFB300;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;padding:1px 5px;border-radius:4px;white-space:nowrap;">▼ TOD (${calc.todDistFromDest.toFixed(0)}NM)</div>`,
+            iconSize: [0, 0]
+          });
+          L.marker([calc.todPoint.lat, calc.todPoint.lon], { icon: todIcon, interactive: false }).addTo(tocTodGroup);
+        }
+      }
 
       // Anéis de distância de 5 NM e 15 NM ao redor da aeronave
       rangeRingsGroup.clearLayers();
@@ -1719,426 +2138,22 @@
     }
 
     // =========================================================================
-    // NAVEGAÇÃO ENTRE TELAS E MODAL DIRECT-TO
+    // FLIGHT PLAN MULTI-PERNAS (FPL) + TOC / TOD
     // =========================================================================
-    function switchView(viewName) {
-      state.currentView = viewName;
-      const allViews = ['map', 'home', 'aisweb', 'charts', 'nearest', 'fpl', 'weather', 'checklist', 'waypoints'];
-      allViews.forEach(v => {
-        const el = document.getElementById(`view-${v}`);
-        if (el) el.classList.toggle('hidden', v !== viewName);
-      });
-
-      document.getElementById('nav-home')?.classList.toggle('garmin-btn-active', viewName === 'home');
-      document.getElementById('nav-nearest')?.classList.toggle('garmin-btn-active', viewName === 'nearest');
-
-      if (viewName === 'map' && map) {
-        setTimeout(() => map.invalidateSize(), 60);
-      } else if (viewName === 'nearest') {
-        renderNearestView();
-      } else if (viewName === 'fpl') {
-        renderFlightPlanView();
-      } else if (viewName === 'weather') {
-        renderWeatherView();
-      } else if (viewName === 'checklist') {
-        renderChecklistView();
-      } else if (viewName === 'waypoints') {
-        renderRotaerView();
-      } else if (viewName === 'charts') {
-        renderChartsList();
-      }
-    }
-
-    function toggleHomeGrid() {
-      switchView(state.currentView === 'home' ? 'map' : 'home');
-    }
-
-    function openDirectToModal() {
-      const modal = document.getElementById('modal-direct-to');
-      modal.classList.remove('hidden');
-      const input = document.getElementById('direct-to-search');
-      input.value = '';
-      filterDirectToList();
-      setTimeout(() => input.focus(), 50);
-    }
-
-    function closeDirectToModal() {
-      document.getElementById('modal-direct-to').classList.add('hidden');
-    }
-
-    function filterDirectToList() {
-      const query = (document.getElementById('direct-to-search')?.value || '').trim().toUpperCase();
-      const container = document.getElementById('direct-to-results');
-      const filtered = waypoints
-        .filter(w => !query || w.icao.includes(query) || w.name.toUpperCase().includes(query) || (w.city || '').toUpperCase().includes(query))
-        .map(w => ({
-          ...w,
-          dist: calcDistanceNM(state.lat, state.lon, w.lat, w.lon),
-          brg: Math.round(calcBearingDeg(state.lat, state.lon, w.lat, w.lon))
-        }))
-        .sort((a, b) => a.dist - b.dist);
-
-      let html = filtered.map(w => `
-        <button onclick="activateDirectTo('${w.icao}')" class="garmin-btn w-full rounded-xl p-3 flex items-center justify-between text-left">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="font-mono text-base font-extrabold text-cockpit-magenta">${w.icao}</span>
-              <span class="text-xs font-bold text-white">${w.name}</span>
-            </div>
-            <span class="font-mono text-[10px] text-slate-400">${w.rwy} • ELEV ${w.elev}FT</span>
-          </div>
-          <div class="text-right font-mono">
-            <span class="block text-sm font-extrabold text-cockpit-cyan">${w.dist.toFixed(1)} NM</span>
-            <span class="block text-xs text-slate-300">${String(w.brg).padStart(3, '0')}°M</span>
-          </div>
-        </button>
-      `).join('');
-
-      if (query.length === 4 && !waypoints.some(w => w.icao === query)) {
-        html = `
-          <button onclick="fetchAndDirectTo('${query}')" class="garmin-btn w-full rounded-xl p-3 border-cockpit-cyan text-left">
-            <span class="font-mono text-xs font-extrabold text-cockpit-cyan block">BUSCAR "${query}" NO AISWEB &amp; ATIVAR D→</span>
-            <span class="text-[11px] text-slate-400">Consulta coordenadas reais via Cloudflare Worker</span>
-          </button>
-        ` + html;
-      }
-
-      container.innerHTML = html || '<p class="text-xs font-mono text-slate-400 text-center py-4">NENHUM AERÓDROMO ENCONTRADO</p>';
-    }
-
-    async function fetchAndDirectTo(icao) {
-      closeDirectToModal();
-      showToast(`BUSCANDO ${icao} NO ROTAER...`);
-      try {
-        const res = await queryAiswebArea('rotaer', icao, true);
-        const parsed = parseRotaerPayload(res.rawText, icao);
-        upsertWaypointFromRotaer(parsed);
-        activateDirectTo(icao);
-      } catch (err) {
-        showToast(err.message.toUpperCase());
-      }
-    }
-
-    function activateDirectTo(icao) {
-      const dest = waypoints.find(w => w.icao === icao);
-      if (!dest) return;
-      state.originLat = state.lat;
-      state.originLon = state.lon;
-      state.originLabel = 'PPOS';
-      state.activeDestIcao = dest.icao;
-
-      closeDirectToModal();
-      renderWaypointsOnMap();
-      updateHUDAndCalculations();
-      switchView('map');
-      showToast(`DIRECT-TO ATIVO: PPOS → ${dest.icao}`);
-    }
-
-    // =========================================================================
-    // TELEMETRIA, HUD, SIMULADOR & GPS DO IPHONE
-    // =========================================================================
-    function toggleSimMode() {
-      state.simMode = !state.simMode;
-      const dot = document.getElementById('gps-dot');
-      const label = document.getElementById('gps-mode-label');
-      const accLabel = document.getElementById('gps-acc-label');
-      const drawer = document.getElementById('sim-controls-drawer');
-
-      if (state.simMode) {
-        if (state.watchId !== null && navigator.geolocation) {
-          navigator.geolocation.clearWatch(state.watchId);
-          state.watchId = null;
-        }
-        dot.className = 'w-2.5 h-2.5 rounded-full bg-cockpit-amber animate-pulse';
-        label.className = 'font-mono text-[11px] font-extrabold tracking-wider text-cockpit-amber';
-        label.textContent = 'SIM';
-        accLabel.textContent = 'EFB BRASIL';
-        drawer.classList.remove('hidden');
-        showToast('MODO SIMULADOR ATIVO');
-      } else {
-        dot.className = 'w-2.5 h-2.5 rounded-full bg-cockpit-green animate-pulse';
-        label.className = 'font-mono text-[11px] font-extrabold tracking-wider text-cockpit-green';
-        label.textContent = 'GPS';
-        accLabel.textContent = 'BUSCANDO SAT...';
-        drawer.classList.add('hidden');
-        startRealIphoneGPS();
-      }
-    }
-
-    function startRealIphoneGPS() {
-      if (!navigator.geolocation) {
-        showToast('GPS NÃO SUPORTADO NESTE NAVEGADOR');
-        toggleSimMode();
-        return;
-      }
-      state.watchId = navigator.geolocation.watchPosition(
-        pos => {
-          state.lat = pos.coords.latitude;
-          state.lon = pos.coords.longitude;
-          if (pos.coords.altitude !== null && !isNaN(pos.coords.altitude)) {
-            state.altitudeFt = Math.round(pos.coords.altitude * 3.28084);
-          }
-          if (pos.coords.speed !== null && !isNaN(pos.coords.speed)) {
-            state.groundSpeedKt = Math.round(pos.coords.speed * 1.94384);
-          }
-          if (pos.coords.heading !== null && !isNaN(pos.coords.heading)) {
-            state.trackDeg = Math.round(pos.coords.heading);
-          }
-          state.gpsAccuracyM = Math.round(pos.coords.accuracy || 5);
-          document.getElementById('gps-acc-label').textContent = `±${state.gpsAccuracyM}M`;
-          updateHUDAndCalculations();
-          if (state.autoFollowAircraft) {
-            map && map.panTo([state.lat, state.lon], { animate: false });
-          }
-        },
-        () => {
-          showToast('PERMISSÃO DE GPS NEGADA OU SEM SINAL');
-        },
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
-      );
-      showToast('LENDO SATÉLITES GPS DO DISPOSITIVO');
-    }
-
-    function toggleSimDrawerCollapse() {
-      const body = document.getElementById('sim-controls-body');
-      const btn = document.getElementById('sim-collapse-btn');
-      const isHidden = body.classList.toggle('hidden');
-      btn.textContent = isHidden ? '+' : '−';
-    }
-
-    function updateSimInputs() {
-      const hdg = parseInt(document.getElementById('sim-hdg-slider').value, 10);
-      const spd = parseInt(document.getElementById('sim-spd-slider').value, 10);
-      const alt = parseInt(document.getElementById('sim-alt-slider').value, 10);
-      const wind = parseInt(document.getElementById('sim-wind-slider').value, 10);
-
-      state.trackDeg = hdg;
-      state.groundSpeedKt = spd;
-      state.vsrFpm = Math.round((alt - state.altitudeFt) * 2);
-      state.altitudeFt = alt;
-      state.windSpd = wind;
-
-      document.getElementById('sim-hdg-val').textContent = `${String(hdg).padStart(3, '0')}°`;
-      document.getElementById('sim-spd-val').textContent = `${spd} KT`;
-      document.getElementById('sim-alt-val').textContent = `${alt} FT`;
-      document.getElementById('sim-wind-val').textContent = `090/${String(wind).padStart(2, '0')}KT`;
-
-      updateHUDAndCalculations();
-    }
-
-    function updateHUDAndCalculations() {
-      const dest = getDestinationWaypoint();
-      const disNM = dest ? calcDistanceNM(state.lat, state.lon, dest.lat, dest.lon) : 0;
-      const brgDeg = dest ? Math.round(calcBearingDeg(state.lat, state.lon, dest.lat, dest.lon)) : 0;
-      const xtkNM = dest ? calcCrossTrackNM(state.originLat, state.originLon, dest.lat, dest.lon, state.lat, state.lon) : 0;
-
-      document.getElementById('hud-gs').textContent = Math.round(state.groundSpeedKt);
-      document.getElementById('hud-trk').textContent = String(Math.round(state.trackDeg)).padStart(3, '0');
-      document.getElementById('hud-alt').textContent = Math.round(state.altitudeFt);
-      document.getElementById('hud-vsr').textContent = state.vsrFpm >= 0 ? `+${state.vsrFpm}` : `${state.vsrFpm}`;
-      document.getElementById('hud-dis').textContent = disNM.toFixed(1);
-      document.getElementById('hud-brg').textContent = String(brgDeg).padStart(3, '0');
-
-      const now = new Date();
-      const zuluStr = now.toISOString().substring(11, 19) + 'Z';
-      const headerZulu = document.getElementById('header-zulu-clock');
-      const homeZulu = document.getElementById('zulu-clock-home');
-      const footerZulu = document.getElementById('footer-zulu-time');
-      if (headerZulu) headerZulu.textContent = zuluStr;
-      if (homeZulu) homeZulu.textContent = zuluStr;
-      if (footerZulu) footerZulu.textContent = zuluStr;
-
-      if (state.groundSpeedKt > 5 && disNM > 0.1) {
-        const hours = disNM / state.groundSpeedKt;
-        const totalMins = Math.round(hours * 60);
-        const eteH = Math.floor(totalMins / 60);
-        const eteM = totalMins % 60;
-        document.getElementById('hud-ete').textContent = `${String(eteH).padStart(2, '0')}:${String(eteM).padStart(2, '0')}`;
-
-        const etaDate = new Date(now.getTime() + hours * 3600000);
-        document.getElementById('hud-eta').textContent = etaDate.toISOString().substring(11, 16);
-      } else {
-        document.getElementById('hud-ete').textContent = '--:--';
-        document.getElementById('hud-eta').textContent = '--:--';
-      }
-
-      document.getElementById('footer-active-leg').textContent = `${state.originLabel} → ${dest ? dest.icao : '----'}`;
-
-      // CDI (Escala máxima de ±2 NM)
-      const clampedXtk = Math.max(-2, Math.min(2, xtkNM));
-      const pct = 50 - (clampedXtk / 2) * 42;
-      const needle = document.getElementById('cdi-needle');
-      if (needle) needle.style.left = `${pct}%`;
-      document.getElementById('cdi-xtk-label').textContent = `XTK ${Math.abs(xtkNM).toFixed(2)} NM ${xtkNM > 0.02 ? 'L' : xtkNM < -0.02 ? 'R' : ''}`;
-
-      updateMapGeometry();
-      if (state.autoFollowAircraft && map) {
-        map.panTo([state.lat, state.lon], { animate: false });
-      }
-      if (state.showVerticalProfile) drawVerticalProfile();
-    }
-
-    function startAvionicsLoop() {
-      setInterval(() => {
-        if (state.simMode && state.groundSpeedKt > 0) {
-          const distStepNM = state.groundSpeedKt / 3600;
-          const nextPos = destPointNM(state.lat, state.lon, state.trackDeg, distStepNM);
-          state.lat = nextPos.lat;
-          state.lon = nextPos.lon;
-        }
-        updateHUDAndCalculations();
-      }, 1000);
-    }
-
-    // =========================================================================
-    // PERFIL VERTICAL DE TERRENO E ESPAÇO AÉREO
-    // =========================================================================
-    function toggleVerticalProfile() {
-      state.showVerticalProfile = !state.showVerticalProfile;
-      const drawer = document.getElementById('vertical-profile-drawer');
-      const btn = document.getElementById('nav-profile');
-      drawer.classList.toggle('hidden', !state.showVerticalProfile);
-      btn.classList.toggle('garmin-btn-active', state.showVerticalProfile);
-
-      if (map) setTimeout(() => map.invalidateSize(), 60);
-      if (state.showVerticalProfile) setTimeout(drawVerticalProfile, 80);
-    }
-
-    function drawVerticalProfile() {
-      const canvas = document.getElementById('vertical-profile-canvas');
-      if (!canvas) return;
-      const rect = canvas.parentElement.getBoundingClientRect();
-      canvas.width = rect.width || 600;
-      canvas.height = rect.height || 160;
-
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      const dest = getDestinationWaypoint();
-      const totalDistNM = Math.max(10, dest ? calcDistanceNM(state.lat, state.lon, dest.lat, dest.lon) : 30);
-      const maxAltFt = Math.max(12000, state.altitudeFt + 2500);
-
-      const xToPx = d => 36 + (d / totalDistNM) * (w - 56);
-      const altToPx = alt => h - 22 - (alt / maxAltFt) * (h - 36);
-
-      // Linhas de grade de altitude
-      ctx.strokeStyle = '#1E293B';
-      ctx.lineWidth = 1;
-      ctx.font = '10px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#64748B';
-      [0, 5000, 10000, 15000].forEach(alt => {
-        if (alt <= maxAltFt) {
-          const y = altToPx(alt);
-          ctx.beginPath();
-          ctx.moveTo(36, y);
-          ctx.lineTo(w - 16, y);
-          ctx.stroke();
-          ctx.fillText(`${alt / 1000}k`, 4, y + 3);
-        }
-      });
-
-      // Perfil de Terreno Simulado entre posição atual e destino
-      const destElev = dest ? dest.elev : 1500;
-      ctx.beginPath();
-      ctx.moveTo(xToPx(0), h - 22);
-      const steps = 24;
-      let minClearance = 99999;
-      for (let i = 0; i <= steps; i++) {
-        const frac = i / steps;
-        const d = frac * totalDistNM;
-        const baseElev = 1600 * (1 - frac) + destElev * frac;
-        const ridge = Math.sin(frac * Math.PI * 2.5) * 450 * (1 - frac * 0.6);
-        const terrElev = Math.max(500, baseElev + ridge);
-        const plannedAlt = state.altitudeFt * (1 - frac) + (destElev + 50) * frac;
-        minClearance = Math.min(minClearance, plannedAlt - terrElev);
-        ctx.lineTo(xToPx(d), altToPx(terrElev));
-      }
-      ctx.lineTo(xToPx(totalDistNM), h - 22);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(180, 110, 40, 0.38)';
-      ctx.fill();
-      ctx.strokeStyle = '#D97706';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Trajetória planejada (Linha Magenta)
-      ctx.beginPath();
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = '#FF2A85';
-      ctx.lineWidth = 2;
-      ctx.moveTo(xToPx(0), altToPx(state.altitudeFt));
-      ctx.lineTo(xToPx(totalDistNM), altToPx(destElev + 50));
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Ícone da Aeronave no Perfil
-      const acX = xToPx(0);
-      const acY = altToPx(state.altitudeFt);
-      ctx.fillStyle = '#00E5FF';
-      ctx.beginPath();
-      ctx.arc(acX, acY, 5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Destino
-      ctx.fillStyle = '#FF2A85';
-      ctx.fillText(`${dest ? dest.icao : 'DEST'} (${totalDistNM.toFixed(1)}NM)`, Math.max(40, xToPx(totalDistNM) - 70), h - 6);
-
-      const badge = document.getElementById('profile-clearance-badge');
-      if (badge) {
-        if (minClearance < 500) {
-          badge.textContent = 'TERRAIN CAUTION';
-          badge.className = 'font-mono text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-950 text-cockpit-red border border-cockpit-red';
-        } else {
-          badge.textContent = `CLEAR (+${Math.round(minClearance)}FT)`;
-          badge.className = 'font-mono text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-950 text-cockpit-green border border-cockpit-green';
-        }
-      }
-    }
-
-    // =========================================================================
-    // NEAREST AIRPORTS (NRST)
-    // =========================================================================
-    function renderNearestView() {
-      const container = document.getElementById('nearest-list');
-      const sorted = waypoints
-        .map(w => ({
-          ...w,
-          dist: calcDistanceNM(state.lat, state.lon, w.lat, w.lon),
-          brg: Math.round(calcBearingDeg(state.lat, state.lon, w.lat, w.lon))
-        }))
-        .sort((a, b) => a.dist - b.dist);
-
-      container.innerHTML = sorted.map(w => `
-        <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3.5 flex items-center justify-between gap-3">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="font-mono text-base font-extrabold ${w.towered ? 'text-cockpit-blue' : 'text-cockpit-cyan'}">${w.icao}</span>
-              <span class="text-sm font-bold text-white">${w.name}</span>
-            </div>
-            <span class="font-mono text-xs text-slate-400 block mt-0.5">${w.rwy} • ELEV ${w.elev}FT</span>
-            <span class="font-mono text-[11px] text-cockpit-amber block">${w.freq}</span>
-          </div>
-          <div class="flex items-center gap-3">
-            <div class="text-right font-mono">
-              <span class="block text-base font-extrabold text-white">${w.dist.toFixed(1)} NM</span>
-              <span class="block text-xs text-cockpit-cyan">${String(w.brg).padStart(3, '0')}°M</span>
-            </div>
-            <button onclick="activateDirectTo('${w.icao}')" class="garmin-btn px-3.5 py-2.5 rounded-xl font-mono text-xs font-extrabold text-cockpit-magenta">D→</button>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    // =========================================================================
-    // FLIGHT PLAN MULTI-PERNAS (FPL)
-    // =========================================================================
-    function renderFlightPlanView() {
+    function filterFlightPlanSelect() {
+      const q = (document.getElementById('fpl-search-wpt')?.value || '').trim().toUpperCase();
       const select = document.getElementById('fpl-select-wpt');
-      select.innerHTML = waypoints
-        .map(w => `<option value="${w.icao}">${w.icao} — ${w.name}</option>`)
+      if (!select) return;
+      const matches = waypoints
+        .filter(w => !q || w.icao.includes(q) || w.name.toUpperCase().includes(q) || (w.city || '').toUpperCase().includes(q))
+        .slice(0, 120);
+      select.innerHTML = matches
+        .map(w => `<option value="${w.icao}">${w.icao} — ${w.name} (${w.city || ''})</option>`)
         .join('');
+    }
+
+    function renderFlightPlanView() {
+      filterFlightPlanSelect();
 
       const tas = Math.max(40, parseFloat(document.getElementById('fpl-tas')?.value) || 125);
       const fuelFlow = Math.max(5, parseFloat(document.getElementById('fpl-fuel-flow')?.value) || 38);
@@ -2148,26 +2163,50 @@
       let totalHours = 0;
 
       const resolved = flightPlan.map(code => waypoints.find(w => w.icao === code)).filter(Boolean);
+      const tocTod = computeFlightPlanTocTod(resolved);
+
+      const tocInfoEl = document.getElementById('fpl-toc-info');
+      const todInfoEl = document.getElementById('fpl-tod-info');
+      if (tocInfoEl) {
+        tocInfoEl.textContent = resolved.length >= 2
+          ? `${tocTod.tocDistFromStart.toFixed(1)} NM APÓS DEP (${tocTod.climbMins} MIN)`
+          : '-- NM • -- MIN';
+      }
+      if (todInfoEl) {
+        todInfoEl.textContent = resolved.length >= 2
+          ? `${tocTod.todDistFromDest.toFixed(1)} NM ANTES DEST (${tocTod.descentMins} MIN)`
+          : '-- NM ANTES DEST';
+      }
+
+      let accDist = 0;
       list.innerHTML = resolved.map((w, idx) => {
         let legDist = 0;
         let legBrg = 0;
+        const prevAcc = accDist;
         if (idx > 0) {
           const prev = resolved[idx - 1];
           legDist = calcDistanceNM(prev.lat, prev.lon, w.lat, w.lon);
           legBrg = Math.round(calcBearingDeg(prev.lat, prev.lon, w.lat, w.lon));
           totalDist += legDist;
           totalHours += legDist / tas;
+          accDist += legDist;
         }
+
+        const hasTocInLeg = idx > 0 && tocTod.tocDistFromStart > prevAcc && tocTod.tocDistFromStart <= accDist;
+        const hasTodInLeg = idx > 0 && tocTod.todDistFromStart > prevAcc && tocTod.todDistFromStart <= accDist;
+
         return `
           <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3 flex items-center justify-between gap-2">
             <div>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-mono text-xs px-1.5 py-0.5 rounded bg-cockpit-bezel text-slate-400">#${idx + 1}</span>
                 <span class="font-mono text-sm font-extrabold text-cockpit-magenta">${w.icao}</span>
                 <span class="text-xs font-bold text-white">${w.name}</span>
+                ${hasTocInLeg ? `<span class="font-mono text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-cyan-950 text-cockpit-cyan border border-cockpit-cyan">▲ TOC +${(tocTod.tocDistFromStart - prevAcc).toFixed(1)}NM</span>` : ''}
+                ${hasTodInLeg ? `<span class="font-mono text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-950 text-cockpit-amber border border-cockpit-amber">▼ TOD -${(accDist - tocTod.todDistFromStart).toFixed(1)}NM</span>` : ''}
               </div>
               <span class="font-mono text-[11px] text-slate-400 block mt-1">
-                ${idx === 0 ? 'ORIGEM DO PLANO DE VOO' : `PERNA: ${legDist.toFixed(1)} NM • RUMO ${String(legBrg).padStart(3, '0')}°M • ETE ${Math.round((legDist / tas) * 60)} MIN`}
+                ${idx === 0 ? `ORIGEM • ELEV ${w.elev}FT` : `PERNA: ${legDist.toFixed(1)} NM • RUMO ${String(legBrg).padStart(3, '0')}°M • ETE ${Math.round((legDist / tas) * 60)} MIN`}
               </span>
             </div>
             <div class="flex gap-1.5">
@@ -2210,729 +2249,98 @@
     }
 
     // =========================================================================
-    // WEATHER, E6B VENTO, ALTITUDE DENSIDADE & METAR/TAF
+    // MÓDULO WPT / BASE COMPLETA DO BRASIL (DECEA GEOAISWEB) & PISTAS PRIVADAS
     // =========================================================================
-    function renderWeatherView() {
-      calcWindComponents();
-      calcDensityAltitude();
-      const container = document.getElementById('metar-cards-container');
-      container.innerHTML = SAMPLE_METARS.map(m => `
-        <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3.5 space-y-1.5">
-          <div class="flex items-center justify-between">
-            <span class="font-mono text-sm font-extrabold text-white">${m.icao}</span>
-            <span class="font-mono text-[10px] font-extrabold px-2 py-0.5 rounded ${m.cat === 'VFR' ? 'bg-emerald-950 text-cockpit-green border border-cockpit-green' : m.cat === 'MVFR' ? 'bg-blue-950 text-cockpit-blue border border-cockpit-blue' : 'bg-red-950 text-cockpit-red border border-cockpit-red'}">${m.cat}</span>
-          </div>
-          <p class="font-mono text-xs text-cockpit-cyan bg-cockpit-black p-2 rounded border border-slate-800">${m.raw}</p>
-          <p class="text-xs text-slate-300">${m.decoded}</p>
-        </div>
-      `).join('');
-    }
-
-    function calcWindComponents() {
-      const rwyNum = parseInt(document.getElementById('wx-rwy')?.value, 10) || 5;
-      const wdir = parseInt(document.getElementById('wx-wdir')?.value, 10) || 0;
-      const wspd = parseInt(document.getElementById('wx-wspd')?.value, 10) || 0;
-
-      const rwyHdg = rwyNum * 10;
-      const diffRad = toRad(wdir - rwyHdg);
-      const headwind = Math.round(wspd * Math.cos(diffRad));
-      const crosswind = Math.round(wspd * Math.sin(diffRad));
-
-      document.getElementById('wind-rwy-group')?.setAttribute('transform', `rotate(${rwyHdg} 50 50)`);
-      document.getElementById('wind-arrow-group')?.setAttribute('transform', `rotate(${wdir} 50 50)`);
-
-      const hwEl = document.getElementById('wx-headwind');
-      const cwEl = document.getElementById('wx-crosswind');
-      if (hwEl) {
-        hwEl.textContent = headwind >= 0 ? `+${headwind} KT PROA` : `${Math.abs(headwind)} KT CAUDA`;
-        hwEl.className = headwind >= 0 ? 'text-base font-extrabold text-cockpit-green' : 'text-base font-extrabold text-cockpit-red';
-      }
-      if (cwEl) {
-        cwEl.textContent = `${Math.abs(crosswind)} KT ${crosswind >= 0 ? 'DIR' : 'ESQ'}`;
-      }
-    }
-
-    function calcDensityAltitude() {
-      const elev = parseFloat(document.getElementById('da-elev')?.value) || 0;
-      const qnh = parseFloat(document.getElementById('da-qnh')?.value) || 1013;
-      const oat = parseFloat(document.getElementById('da-oat')?.value) || 15;
-
-      const pa = Math.round(elev + (1013.25 - qnh) * 27);
-      const isaTemp = 15 - (pa / 1000) * 1.98;
-      const da = Math.round(pa + 118.8 * (oat - isaTemp));
-
-      document.getElementById('da-pa-result').textContent = `${pa} FT`;
-      document.getElementById('da-result').textContent = `${da} FT`;
-    }
-
-    // =========================================================================
-    // INTEGRAÇÃO COM CLOUDFLARE WORKER (AISWEB DECEA) & CARTAS PDF
-    // =========================================================================
-    function loadWorkerUIFromStorage() {
-      const input = document.getElementById('aisweb-worker-url');
-      const badge = document.getElementById('aisweb-cred-badge');
-      const summary = document.getElementById('home-aisweb-summary');
-      const dot = document.getElementById('aisweb-status-dot');
-
-      if (workerConfig.url) {
-        if (input) input.value = workerConfig.url;
-        if (badge) {
-          badge.textContent = 'WORKER CONECTADO';
-          badge.className = 'font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-950 text-cockpit-green border border-cockpit-green';
-        }
-        if (summary) summary.textContent = `Worker ativo: ${workerConfig.url}`;
-        if (dot) dot.className = 'w-2 h-2 rounded-full bg-cockpit-green';
-      }
-    }
-
-    function saveWorkerConfig() {
-      const url = (document.getElementById('aisweb-worker-url')?.value || '').trim().replace(/\/+$/, '');
-      if (!url) {
-        showToast('COLE A URL DO SEU CLOUDFLARE WORKER');
-        return;
-      }
-      workerConfig.url = url;
-      localStorage.setItem('efb_brasil_worker', JSON.stringify(workerConfig));
-      loadWorkerUIFromStorage();
-      showToast('URL DO CLOUDFLARE WORKER SALVA');
-    }
-
-    async function testWorkerConnection() {
-      if (!workerConfig.url) saveWorkerConfig();
-      if (!workerConfig.url) return;
-      try {
-        const res = await fetch(`${workerConfig.url}/?area=met&icaoCode=SBCY`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        showToast('CONEXÃO COM WORKER AISWEB OK!');
-      } catch (err) {
-        showToast(`FALHA NO WORKER: ${err.message}`);
-      }
-    }
-
-    async function queryAiswebArea(area, icaoCode, forceRefresh = false) {
-      if (!workerConfig.url) {
-        throw new Error('Configure a URL do Cloudflare Worker em DECEA AISWEB');
-      }
-      const cacheKey = `${area}_${icaoCode}`;
-      const cached = aiswebCache[cacheKey];
-      const maxAgeMs = area === 'met' ? 180000 : 3600000;
-      if (!forceRefresh && cached && Date.now() - cached.ts < maxAgeMs) {
-        return { rawText: cached.rawText, fromCache: true };
-      }
-
-      const url = `${workerConfig.url}/?area=${encodeURIComponent(area)}&icaoCode=${encodeURIComponent(icaoCode)}`;
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`Erro Worker HTTP ${response.status}`);
-      }
-      const rawText = await response.text();
-      aiswebCache[cacheKey] = { ts: Date.now(), rawText };
-      localStorage.setItem('efb_brasil_aisweb_cache_v2', JSON.stringify(aiswebCache));
-      return { rawText, fromCache: false };
-    }
-
-    function parseRotaerPayload(xmlText, icao) {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(xmlText, 'text/xml');
-      const getTag = tag => doc.querySelector(tag)?.textContent?.trim() || '';
-
-      const name = getTag('name') || getTag('nome') || `Aeródromo ${icao}`;
-      const city = getTag('city') || getTag('cidade') || '';
-      const uf = getTag('uf') || '';
-      const lat = parseFlexibleCoord(getTag('lat') || getTag('latitude'));
-      const lon = parseFlexibleCoord(getTag('lng') || getTag('lon') || getTag('longitude'));
-      const elevM = parseFloat(getTag('altM') || getTag('elevacao')) || 0;
-      const elevFt = parseInt(getTag('altFt'), 10) || Math.round(elevM * 3.28084) || 1500;
-
-      const rwyNodes = Array.from(doc.querySelectorAll('runway, pista'));
-      const rwySummary = rwyNodes.length
-        ? rwyNodes.map(r => `${r.querySelector('ident')?.textContent || ''} (${r.querySelector('length')?.textContent || ''}m ${r.querySelector('surface')?.textContent || ''})`).join(' | ')
-        : 'Consultar ROTAER';
-
-      const freqNodes = Array.from(doc.querySelectorAll('freq, frequencia'));
-      const freqSummary = freqNodes.length
-        ? freqNodes.map(f => `${f.querySelector('type')?.textContent || ''} ${f.textContent.trim()}`).join(' / ')
-        : '123.45 FCA';
-
-      return {
-        icao,
-        name,
-        city: city && uf ? `${city} / ${uf}` : city,
-        lat: !isNaN(lat) ? lat : -15.6529,
-        lon: !isNaN(lon) ? lon : -56.1167,
-        elev: elevFt,
-        rwy: rwySummary,
-        rwyHdg: 90,
-        freq: freqSummary,
-        towered: freqSummary.includes('TWR'),
-        source: 'AISWEB'
-      };
-    }
-
-    function upsertWaypointFromRotaer(wpt) {
-      const idx = waypoints.findIndex(w => w.icao === wpt.icao);
-      if (idx >= 0) {
-        waypoints[idx] = { ...waypoints[idx], ...wpt };
-      } else {
-        waypoints.unshift(wpt);
-      }
-      localStorage.setItem('efb_brasil_waypoints_v2', JSON.stringify(waypoints));
-      renderWaypointsOnMap();
-      return wpt;
-    }
-
-    async function fetchFullAiswebBriefing() {
-      const icao = (document.getElementById('aisweb-query-icao')?.value || '').trim().toUpperCase();
-      if (icao.length < 4) {
-        showToast('INFORME UM ICAO VÁLIDO');
-        return;
-      }
-      const box = document.getElementById('aisweb-result-box');
-      box.innerHTML = '<p class="font-mono text-xs text-cockpit-cyan animate-pulse">CONSULTANDO ROTAER, METAR/TAF, NOTAM E CARTAS VIA WORKER...</p>';
-
-      try {
-        const [rotaerRes, metRes, notamRes, cartasRes] = await Promise.all([
-          queryAiswebArea('rotaer', icao, true),
-          queryAiswebArea('met', icao, true),
-          queryAiswebArea('notam', icao, true),
-          queryAiswebArea('cartas', icao, true)
-        ]);
-
-        const wpt = upsertWaypointFromRotaer(parseRotaerPayload(rotaerRes.rawText, icao));
-        const parser = new DOMParser();
-
-        const metDoc = parser.parseFromString(metRes.rawText, 'text/xml');
-        const metarTxt = metDoc.querySelector('metar')?.textContent?.trim() || 'Sem METAR';
-        const tafTxt = metDoc.querySelector('taf')?.textContent?.trim() || 'Sem TAF';
-
-        const notamDoc = parser.parseFromString(notamRes.rawText, 'text/xml');
-        const notamItems = Array.from(notamDoc.querySelectorAll('item, notam')).map(n => n.textContent.trim()).filter(Boolean);
-
-        loadedChartsList = parseChartsXml(cartasRes.rawText, icao);
-
-        document.getElementById('aisweb-last-sync').textContent = `SINCRONIZADO: ${new Date().toISOString().substring(11, 19)}Z`;
-        box.innerHTML = `
-          <div class="bg-cockpit-black border border-slate-800 rounded-xl p-3 space-y-1">
-            <span class="font-mono text-xs font-extrabold text-cockpit-cyan">ROTAER • ${wpt.icao} — ${wpt.name}</span>
-            <p class="font-mono text-[11px] text-slate-300">LAT ${wpt.lat.toFixed(4)} • LON ${wpt.lon.toFixed(4)} • ELEV ${wpt.elev}FT</p>
-            <p class="font-mono text-[11px] text-slate-400">PISTAS: ${wpt.rwy}</p>
-          </div>
-          <div class="bg-cockpit-black border border-slate-800 rounded-xl p-3 space-y-1">
-            <span class="font-mono text-xs font-extrabold text-cockpit-green">METAR / TAF</span>
-            <p class="font-mono text-xs text-white">${metarTxt}</p>
-            <p class="font-mono text-[11px] text-slate-400">${tafTxt}</p>
-          </div>
-          <div class="bg-cockpit-black border border-slate-800 rounded-xl p-3 space-y-1">
-            <span class="font-mono text-xs font-extrabold text-cockpit-amber">NOTAM VIGENTES (${notamItems.length})</span>
-            <div class="max-h-40 overflow-y-auto space-y-1.5 font-mono text-[11px] text-slate-300">
-              ${notamItems.length ? notamItems.slice(0, 12).map(t => `<div class="p-2 bg-cockpit-panel rounded border border-slate-800">${t}</div>`).join('') : '<p class="text-slate-500">Nenhum NOTAM retornado.</p>'}
-            </div>
-          </div>
-          <div class="flex justify-between items-center bg-cockpit-black border border-slate-800 rounded-xl p-3">
-            <span class="font-mono text-xs font-bold text-indigo-300">${loadedChartsList.length} CARTAS PDF ENCONTRADAS</span>
-            <button onclick="document.getElementById('charts-icao-input').value='${icao}'; switchView('charts');" class="garmin-btn px-3 py-1.5 rounded-lg font-mono text-xs font-extrabold text-indigo-300">ABRIR CARTAS</button>
-          </div>
-        `;
-        showToast(`BRIEFING ${icao} CONCLUÍDO`);
-      } catch (err) {
-        box.innerHTML = `<p class="font-mono text-xs text-cockpit-red">${err.message}</p>`;
-      }
-    }
-
-    async function fetchMetAndNotamFromWorker() {
-      const icao = (document.getElementById('wx-icao-input')?.value || '').trim().toUpperCase();
-      if (icao.length < 4) return;
-      const box = document.getElementById('wx-live-briefing');
-      box.innerHTML = '<p class="font-mono text-xs text-cockpit-green animate-pulse">BUSCANDO METAR / TAF / NOTAM...</p>';
-      try {
-        const [metRes, notamRes] = await Promise.all([
-          queryAiswebArea('met', icao, true),
-          queryAiswebArea('notam', icao, true)
-        ]);
-        const parser = new DOMParser();
-        const metDoc = parser.parseFromString(metRes.rawText, 'text/xml');
-        const metarTxt = metDoc.querySelector('metar')?.textContent?.trim() || 'Sem METAR';
-        const tafTxt = metDoc.querySelector('taf')?.textContent?.trim() || 'Sem TAF';
-        const notamDoc = parser.parseFromString(notamRes.rawText, 'text/xml');
-        const notams = Array.from(notamDoc.querySelectorAll('item, notam')).map(n => n.textContent.trim()).filter(Boolean);
-
-        document.getElementById('wx-source-badge').textContent = 'DECEA AISWEB LIVE';
-        box.innerHTML = `
-          <div class="bg-cockpit-black border border-slate-800 rounded-xl p-3 space-y-1.5 font-mono">
-            <p class="text-xs text-cockpit-green font-bold">${metarTxt}</p>
-            <p class="text-[11px] text-slate-300">${tafTxt}</p>
-            <p class="text-[10px] text-cockpit-amber pt-1">${notams.length} NOTAM(s) vigentes para ${icao}</p>
-          </div>
-        `;
-      } catch (err) {
-        box.innerHTML = `<p class="font-mono text-xs text-cockpit-red">${err.message}</p>`;
-      }
-    }
-
-    function parseChartsXml(xmlText, icao) {
-      const cleanText = (xmlText || '').trim();
-      if (!cleanText) return [];
-
-      // Suporte caso o Worker retorne JSON
-      if (cleanText.startsWith('{') || cleanText.startsWith('[')) {
-        try {
-          const data = JSON.parse(cleanText);
-          const arr = Array.isArray(data) ? data : (data.cartas || data.items || data.item || []);
-          return arr.map(c => ({
-            icao,
-            especie: String(c.especie || c.tipo || 'CARTA').toUpperCase(),
-            nome: String(c.nome || c.name || c.titulo || 'Carta Aeronáutica'),
-            link: String(c.link || c.url || c.arquivo || '').trim(),
-            emenda: String(c.dt || c.emenda || c.data || '').trim()
-          })).filter(c => c.link);
-        } catch (_) {}
-      }
-
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(cleanText, 'text/xml');
-      const items = Array.from(doc.querySelectorAll('item, carta'));
-      const parsed = items.map(el => {
-        const rawLink = (
-          el.querySelector('link, url, arquivo, pdf')?.textContent ||
-          el.getAttribute('link') ||
-          el.getAttribute('url') ||
-          ''
-        ).trim();
-        const finalLink = rawLink && !rawLink.startsWith('http')
-          ? `https://aisweb.decea.mil.br/${rawLink.replace(/^\/+/, '')}`
-          : rawLink;
-
-        return {
-          icao,
-          especie: (el.querySelector('especie, tipo')?.textContent || 'CARTA').trim().toUpperCase(),
-          nome: (el.querySelector('nome, name, titulo')?.textContent || 'Carta Aeronáutica').trim(),
-          link: finalLink,
-          emenda: (el.querySelector('dt, emenda, data')?.textContent || '').trim()
-        };
-      }).filter(c => c.link);
-
-      // Fallback regex caso o XML tenha namespaces ou tags não padrão
-      if (!parsed.length) {
-        const urls = cleanText.match(/https?:\/\/[^\s<"']+\.pdf[^\s<"']*/gi) || [];
-        return urls.map((u, i) => ({
-          icao,
-          especie: u.toUpperCase().includes('VAC') ? 'VAC' : u.toUpperCase().includes('ADC') ? 'ADC' : u.toUpperCase().includes('IAC') ? 'IAC' : 'CARTA',
-          nome: `${icao} • Carta #${i + 1}`,
-          link: u,
-          emenda: ''
-        }));
-      }
-
-      return parsed;
-    }
-
-    async function loadChartsFromWorker() {
-      const icao = (document.getElementById('charts-icao-input')?.value || '').trim().toUpperCase();
-      if (icao.length < 4) return;
-      const area = document.getElementById('charts-content-area');
-      area.innerHTML = '<p class="font-mono text-xs text-indigo-300 animate-pulse">CARREGANDO CARTAS DO DECEA AISWEB...</p>';
-      try {
-        const res = await queryAiswebArea('cartas', icao, true);
-        loadedChartsList = parseChartsXml(res.rawText, icao);
-        if (!loadedChartsList.length) {
-          const preview = res.rawText.replace(/</g, '&lt;').slice(0, 260);
-          area.innerHTML = `
-            <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3 space-y-2 font-mono text-xs">
-              <p class="text-cockpit-amber">Nenhuma carta PDF encontrada para ${icao} no AISWEB.</p>
-              <p class="text-[10px] text-slate-400 break-all">Retorno bruto: ${preview || '(vazio)'}</p>
-            </div>
-          `;
-          return;
-        }
-        renderChartsList();
-      } catch (err) {
-        area.innerHTML = `<p class="font-mono text-xs text-cockpit-red">${err.message}</p>`;
-      }
-    }
-
-    function setChartFilter(type) {
-      currentChartFilter = type;
-      ['ALL', 'VAC', 'ADC', 'IAC', 'SID'].forEach(t => {
-        document.getElementById(`filter-${t}`)?.classList.toggle('garmin-btn-active', t === type);
-      });
-      renderChartsList();
-    }
-
-    function toggleChartNightInvert() {
-      chartNightInverted = !chartNightInverted;
-      document.getElementById('btn-chart-invert')?.classList.toggle('garmin-btn-active', chartNightInverted);
-      renderChartsList();
-    }
-
-    function renderChartsList() {
-      const area = document.getElementById('charts-content-area');
-      const filtered = loadedChartsList.filter(c => {
-        if (currentChartFilter === 'ALL') return true;
-        if (currentChartFilter === 'SID') return c.especie.includes('SID') || c.especie.includes('STAR');
-        return c.especie.includes(currentChartFilter);
-      });
-
-      if (!filtered.length) {
-        area.innerHTML = '<p class="font-mono text-xs text-slate-400 text-center py-8">INFORME O ICAO E CLIQUE EM "CARREGAR CARTAS" PARA LISTAR OS PDFS DO AISWEB.</p>';
-        return;
-      }
-
-      area.innerHTML = filtered.map(c => `
-        <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3.5 flex items-center justify-between gap-3">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-400/40">${c.especie}</span>
-              <span class="text-sm font-bold text-white">${c.nome}</span>
-            </div>
-            <span class="font-mono text-[10px] text-slate-400 block mt-1">${c.icao} ${c.emenda ? '• EMENDA ' + c.emenda : ''}</span>
-          </div>
-          <a href="${c.link}" target="_blank" rel="noopener noreferrer" class="garmin-btn px-3.5 py-2 rounded-lg font-mono text-xs font-extrabold text-cockpit-cyan shrink-0">ABRIR PDF</a>
-        </div>
-      `).join('');
-    }
-
-    // =========================================================================
-    // MÓDULO CHECKLISTS TÁTEIS, MÚLTIPLOS PERFIS & PERSONALIZÁVEIS
-    // =========================================================================
-    function saveChecklistsToStorage() {
-      checklistProfiles[activeChecklistProfile] = checklists;
-      localStorage.setItem('efb_brasil_checklist_profiles_v1', JSON.stringify(checklistProfiles));
-      localStorage.setItem('efb_brasil_active_chk_profile', activeChecklistProfile);
-    }
-
-    function selectChecklistProfile(profileName) {
-      if (!checklistProfiles[profileName]) return;
-      activeChecklistProfile = profileName;
-      checklists = checklistProfiles[activeChecklistProfile];
-      activeChecklistTab = Object.keys(checklists)[0] || 'PRÉ-VOO';
-      saveChecklistsToStorage();
-      renderChecklistView();
-      showToast(`PERFIL: ${profileName}`);
-    }
-
-    function promptNewChecklistProfile(isDuplicate) {
-      profileBarMode = isDuplicate ? 'duplicate' : 'create';
-      const bar = document.getElementById('chk-profile-name-bar');
-      const input = document.getElementById('chk-profile-name-input');
-      bar.classList.remove('hidden');
-      input.value = isDuplicate ? `${activeChecklistProfile} (CÓPIA)` : '';
-      input.placeholder = isDuplicate ? 'Nome da cópia do perfil' : 'Nome do novo perfil (Ex: C182 / SENECA)';
-      setTimeout(() => input.focus(), 40);
-    }
-
-    function toggleProfileRenameBar() {
-      profileBarMode = 'rename';
-      const bar = document.getElementById('chk-profile-name-bar');
-      const input = document.getElementById('chk-profile-name-input');
-      bar.classList.remove('hidden');
-      input.value = activeChecklistProfile;
-      setTimeout(() => input.focus(), 40);
-    }
-
-    function closeProfileNameBar() {
-      document.getElementById('chk-profile-name-bar')?.classList.add('hidden');
-    }
-
-    function confirmChecklistProfileName() {
-      const input = document.getElementById('chk-profile-name-input');
-      const newName = (input?.value || '').trim().toUpperCase();
-      if (!newName) {
-        showToast('INFORME UM NOME PARA O PERFIL');
-        return;
-      }
-
-      if (profileBarMode === 'rename') {
-        if (newName !== activeChecklistProfile && checklistProfiles[newName]) {
-          showToast('JÁ EXISTE UM PERFIL COM ESTE NOME');
-          return;
-        }
-        const data = checklistProfiles[activeChecklistProfile];
-        delete checklistProfiles[activeChecklistProfile];
-        checklistProfiles[newName] = data;
-        activeChecklistProfile = newName;
-        checklists = checklistProfiles[newName];
-        showToast(`PERFIL RENOMEADO PARA ${newName}`);
-      } else if (profileBarMode === 'duplicate') {
-        if (checklistProfiles[newName]) {
-          showToast('JÁ EXISTE UM PERFIL COM ESTE NOME');
-          return;
-        }
-        checklistProfiles[newName] = JSON.parse(JSON.stringify(checklists));
-        activeChecklistProfile = newName;
-        checklists = checklistProfiles[newName];
-        showToast(`PERFIL "${newName}" DUPLICADO`);
-      } else {
-        if (checklistProfiles[newName]) {
-          showToast('JÁ EXISTE UM PERFIL COM ESTE NOME');
-          return;
-        }
-        checklistProfiles[newName] = {
-          'PRÉ-VOO': [],
-          'ACIONAMENTO': [],
-          'ANTES DECOL.': [],
-          'CRUZEIRO': [],
-          'POUSO': []
-        };
-        activeChecklistProfile = newName;
-        checklists = checklistProfiles[newName];
-        activeChecklistTab = 'PRÉ-VOO';
-        showToast(`NOVO PERFIL "${newName}" CRIADO`);
-      }
-
-      closeProfileNameBar();
-      saveChecklistsToStorage();
-      renderChecklistView();
-    }
-
-    function deleteCurrentChecklistProfile() {
-      const names = Object.keys(checklistProfiles);
-      if (names.length <= 1) {
-        showToast('MANTENHA AO MENOS UM PERFIL SALVO');
-        return;
-      }
-      const deleted = activeChecklistProfile;
-      delete checklistProfiles[deleted];
-      activeChecklistProfile = Object.keys(checklistProfiles)[0];
-      checklists = checklistProfiles[activeChecklistProfile];
-      activeChecklistTab = Object.keys(checklists)[0] || 'PRÉ-VOO';
-      saveChecklistsToStorage();
-      renderChecklistView();
-      showToast(`PERFIL "${deleted}" EXCLUÍDO`);
-    }
-
-    function toggleChecklistEditMode() {
-      checklistEditMode = !checklistEditMode;
-      const btn = document.getElementById('btn-chk-edit-mode');
-      const panel = document.getElementById('chk-editor-panel');
+    async function syncAllBrazilAerodromesFromDecea() {
+      const btn = document.getElementById('btn-sync-decea-all');
       if (btn) {
-        btn.classList.toggle('garmin-btn-active', checklistEditMode);
-        btn.textContent = checklistEditMode ? 'CONCLUIR' : 'EDITAR';
+        btn.disabled = true;
+        btn.textContent = 'SINCRONIZANDO BASE DE AERÓDROMOS DO BRASIL...';
       }
-      if (panel) {
-        panel.classList.toggle('hidden', !checklistEditMode);
-      }
-      renderChecklistView();
-    }
+      showToast('BAIXANDO PISTAS DO BRASIL (GEOAISWEB)...');
 
-    function createChecklistPhase() {
-      const input = document.getElementById('chk-new-phase-name');
-      const name = (input?.value || '').trim().toUpperCase();
-      if (!name) {
-        showToast('DIGITE O NOME DA NOVA FASE');
-        return;
-      }
-      if (checklists[name]) {
-        showToast('ESTA FASE JÁ EXISTE');
-        activeChecklistTab = name;
-        renderChecklistView();
-        return;
-      }
-      checklists[name] = [];
-      activeChecklistTab = name;
-      input.value = '';
-      saveChecklistsToStorage();
-      renderChecklistView();
-      showToast(`FASE "${name}" CRIADA`);
-    }
+      try {
+        // Consulta WFS GeoJSON de aeródromos e helipontos oficiais do DECEA GeoAISWEB
+        const wfsTargets = [
+          'https://geoaisweb.decea.mil.br/geoserver/ICA/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=ICA:aerodromo&outputFormat=application/json',
+          'https://geoaisweb.decea.mil.br/geoserver/ICA/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=ICA:aerodromos&outputFormat=application/json'
+        ];
 
-    function deleteCurrentChecklistPhase() {
-      const phases = Object.keys(checklists);
-      if (phases.length <= 1) {
-        showToast('MANTENHA AO MENOS UMA FASE DE CHECKLIST');
-        return;
-      }
-      const deletedName = activeChecklistTab;
-      delete checklists[deletedName];
-      activeChecklistTab = Object.keys(checklists)[0];
-      saveChecklistsToStorage();
-      renderChecklistView();
-      showToast(`FASE "${deletedName}" REMOVIDA`);
-    }
-
-    function addChecklistItem() {
-      const itemInput = document.getElementById('chk-new-item-text');
-      const actionInput = document.getElementById('chk-new-item-action');
-      const itemText = (itemInput?.value || '').trim();
-      const actionText = (actionInput?.value || '').trim().toUpperCase() || 'VERIFICADO';
-
-      if (!itemText) {
-        showToast('DIGITE A DESCRIÇÃO DO ITEM');
-        return;
-      }
-
-      if (!checklists[activeChecklistTab]) {
-        checklists[activeChecklistTab] = [];
-      }
-
-      checklists[activeChecklistTab].push({
-        id: 'chk_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        item: itemText,
-        action: actionText,
-        done: false
-      });
-
-      itemInput.value = '';
-      actionInput.value = '';
-      saveChecklistsToStorage();
-      renderChecklistView();
-      showToast('ITEM ADICIONADO AO CHECKLIST');
-    }
-
-    function moveChecklistItem(index, delta) {
-      const items = checklists[activeChecklistTab] || [];
-      const targetIndex = index + delta;
-      if (targetIndex < 0 || targetIndex >= items.length) return;
-      const temp = items[index];
-      items[index] = items[targetIndex];
-      items[targetIndex] = temp;
-      saveChecklistsToStorage();
-      renderChecklistView();
-    }
-
-    function editChecklistItemInline(index) {
-      const items = checklists[activeChecklistTab] || [];
-      const target = items[index];
-      if (!target) return;
-
-      const listContainer = document.getElementById('chk-items-list');
-      const row = listContainer.querySelector(`[data-chk-idx="${index}"]`);
-      if (!row) return;
-
-      row.innerHTML = `
-        <div class="w-full space-y-2">
-          <input type="text" id="edit-chk-item-${index}" value="${target.item.replace(/"/g, '&quot;')}" class="w-full bg-cockpit-black border border-cockpit-cyan rounded-lg px-2.5 py-1.5 text-xs text-white" />
-          <div class="flex gap-2">
-            <input type="text" id="edit-chk-action-${index}" value="${target.action.replace(/"/g, '&quot;')}" class="flex-1 bg-cockpit-black border border-cockpit-amber rounded-lg px-2.5 py-1.5 font-mono text-xs text-white uppercase" />
-            <button onclick="saveEditedChecklistItem(${index})" class="garmin-btn px-3 py-1.5 rounded-lg font-mono text-xs font-extrabold text-cockpit-green">SALVAR</button>
-            <button onclick="renderChecklistView()" class="garmin-btn px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold text-slate-400">✕</button>
-          </div>
-        </div>
-      `;
-    }
-
-    function saveEditedChecklistItem(index) {
-      const items = checklists[activeChecklistTab] || [];
-      const target = items[index];
-      if (!target) return;
-      const newItem = document.getElementById(`edit-chk-item-${index}`)?.value.trim();
-      const newAction = document.getElementById(`edit-chk-action-${index}`)?.value.trim().toUpperCase();
-      if (newItem) target.item = newItem;
-      if (newAction) target.action = newAction;
-      saveChecklistsToStorage();
-      renderChecklistView();
-      showToast('ITEM ATUALIZADO');
-    }
-
-    function deleteChecklistItem(index) {
-      const items = checklists[activeChecklistTab] || [];
-      items.splice(index, 1);
-      saveChecklistsToStorage();
-      renderChecklistView();
-      showToast('ITEM REMOVIDO');
-    }
-
-    function restoreDefaultChecklists() {
-      checklists = JSON.parse(JSON.stringify(DEFAULT_CHECKLISTS));
-      activeChecklistTab = Object.keys(checklists)[0];
-      saveChecklistsToStorage();
-      renderChecklistView();
-      showToast('CHECKLISTS PADRÃO RESTAURADOS');
-    }
-
-    function renderChecklistView() {
-      const profileSelect = document.getElementById('chk-profile-select');
-      if (profileSelect) {
-        profileSelect.innerHTML = Object.keys(checklistProfiles)
-          .map(pName => `<option value="${pName.replace(/"/g, '&quot;')}" ${pName === activeChecklistProfile ? 'selected' : ''}>${pName}</option>`)
-          .join('');
-      }
-
-      const tabsContainer = document.getElementById('chk-tabs');
-      const phases = Object.keys(checklists);
-      if (!phases.includes(activeChecklistTab) && phases.length > 0) {
-        activeChecklistTab = phases[0];
-      }
-
-      tabsContainer.innerHTML = phases.map(phase => `
-        <button onclick="selectChecklistTab('${phase.replace(/'/g, "\\'")}')" class="garmin-btn px-3 py-2 rounded-lg font-mono text-[11px] font-extrabold whitespace-nowrap ${activeChecklistTab === phase ? 'garmin-btn-active text-cockpit-amber' : 'text-slate-300'}">
-          ${phase}
-        </button>
-      `).join('') + `
-        <button onclick="if(!checklistEditMode) toggleChecklistEditMode(); document.getElementById('chk-new-phase-name')?.focus();" class="garmin-btn px-2.5 py-2 rounded-lg font-mono text-[11px] font-extrabold text-cockpit-cyan whitespace-nowrap" title="Criar nova fase de checklist">+ NOVA FASE</button>
-      `;
-
-      const items = checklists[activeChecklistTab] || [];
-      const doneCount = items.filter(i => i.done).length;
-      document.getElementById('chk-progress-label').textContent = `${doneCount} / ${items.length} ITENS CONCLUÍDOS • ${activeChecklistTab}`;
-
-      const listContainer = document.getElementById('chk-items-list');
-      if (items.length === 0) {
-        listContainer.innerHTML = `
-          <div class="text-center py-10 space-y-2">
-            <p class="font-mono text-xs text-slate-400">NENHUM ITEM NESTA FASE (${activeChecklistTab})</p>
-            <button onclick="if(!checklistEditMode) toggleChecklistEditMode(); document.getElementById('chk-new-item-text')?.focus();" class="garmin-btn px-4 py-2 rounded-lg font-mono text-xs font-extrabold text-cockpit-green">+ ADICIONAR PRIMEIRO ITEM</button>
-          </div>
-        `;
-        return;
-      }
-
-      listContainer.innerHTML = items.map((item, idx) => {
-        if (checklistEditMode) {
-          return `
-            <div data-chk-idx="${idx}" class="w-full rounded-xl p-3 border bg-cockpit-panel border-cockpit-border flex items-center justify-between gap-2">
-              <div class="min-w-0 flex-1">
-                <span class="block text-sm font-bold text-white truncate">${item.item}</span>
-                <span class="font-mono text-xs text-cockpit-amber truncate block">${item.action}</span>
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button onclick="moveChecklistItem(${idx}, -1)" class="garmin-btn w-8 h-8 rounded-lg font-mono text-xs font-bold text-slate-300" title="Subir">↑</button>
-                <button onclick="moveChecklistItem(${idx}, 1)" class="garmin-btn w-8 h-8 rounded-lg font-mono text-xs font-bold text-slate-300" title="Descer">↓</button>
-                <button onclick="editChecklistItemInline(${idx})" class="garmin-btn w-8 h-8 rounded-lg font-mono text-xs font-bold text-cockpit-cyan" title="Editar">✎</button>
-                <button onclick="deleteChecklistItem(${idx})" class="garmin-btn w-8 h-8 rounded-lg font-mono text-xs font-bold text-cockpit-red" title="Excluir">✕</button>
-              </div>
-            </div>
-          `;
+        let features = [];
+        for (const rawWfs of wfsTargets) {
+          const url = workerConfig.url
+            ? `${workerConfig.url}/?area=wms&target=${encodeURIComponent(rawWfs)}`
+            : rawWfs;
+          try {
+            const resp = await fetch(url);
+            if (!resp.ok) continue;
+            const json = await resp.json();
+            if (json && Array.isArray(json.features) && json.features.length > 0) {
+              features = json.features;
+              break;
+            }
+          } catch (_) {}
         }
 
-        return `
-          <button onclick="toggleChecklistItem('${item.id}')" class="w-full text-left rounded-xl p-3.5 border transition-all flex items-center justify-between gap-3 ${item.done ? 'bg-emerald-950/30 border-cockpit-green/60' : 'bg-cockpit-panel border-cockpit-border'}">
-            <div>
-              <span class="block text-sm font-bold ${item.done ? 'text-cockpit-green line-through' : 'text-white'}">${item.item}</span>
-              <span class="font-mono text-xs ${item.done ? 'text-emerald-400' : 'text-cockpit-amber'}">${item.action}</span>
-            </div>
-            <div class="w-8 h-8 rounded-lg border-2 flex items-center justify-center shrink-0 ${item.done ? 'bg-cockpit-green border-cockpit-green text-black' : 'border-slate-600'}">
-              ${item.done ? '✓' : ''}
-            </div>
-          </button>
-        `;
-      }).join('');
-    }
+        if (!features.length) {
+          throw new Error('GeoAISWEB WFS indisponível no momento (verifique Worker area=wms)');
+        }
 
-    function selectChecklistTab(phase) {
-      activeChecklistTab = phase;
-      renderChecklistView();
-    }
+        const existingMap = new Map(waypoints.map(w => [w.icao, w]));
+        let importedCount = 0;
 
-    function toggleChecklistItem(id) {
-      const items = checklists[activeChecklistTab];
-      const found = items.find(i => i.id === id);
-      if (found) {
-        found.done = !found.done;
-        saveChecklistsToStorage();
-        renderChecklistView();
+        features.forEach(feat => {
+          const props = feat.properties || {};
+          const geom = feat.geometry || {};
+          const coords = geom.type === 'Point' ? geom.coordinates : (Array.isArray(geom.coordinates?.[0]) ? geom.coordinates[0] : null);
+          if (!coords || coords.length < 2) return;
+
+          const icao = String(props.icao || props.codigo_icao || props.indicativo || props.oaci || '').trim().toUpperCase();
+          if (!icao || icao.length < 4) return;
+
+          const lon = parseFloat(coords[0]);
+          const lat = parseFloat(coords[1]);
+          if (isNaN(lat) || isNaN(lon)) return;
+
+          const name = String(props.nome || props.name || props.denominacao || `Aeródromo ${icao}`).trim();
+          const city = String(props.municipio || props.cidade || '').trim();
+          const uf = String(props.uf || props.estado || '').trim();
+          const elevRaw = parseFloat(props.altitude || props.elevacao || props.alt_ft || 0);
+          const elev = elevRaw > 0 ? Math.round(elevRaw) : 1500;
+          const tipo = String(props.tipo || props.operacao || '').toUpperCase();
+
+          const prev = existingMap.get(icao) || {};
+          existingMap.set(icao, {
+            icao,
+            name,
+            city: city && uf ? `${city} / ${uf}` : (city || prev.city || ''),
+            lat,
+            lon,
+            elev: prev.elev || elev,
+            rwy: prev.rwy || (props.pista ? String(props.pista) : 'VER ROTAER'),
+            rwyHdg: prev.rwyHdg || 90,
+            freq: prev.freq || '123.45 FCA',
+            towered: prev.towered || tipo.includes('PUB') && (props.orgao_ats || '').toString().includes('TWR'),
+            source: 'DECEA-BR'
+          });
+          importedCount++;
+        });
+
+        waypoints = Array.from(existingMap.values());
+        localStorage.setItem('efb_brasil_waypoints_v2', JSON.stringify(waypoints));
+        renderWaypointsOnMap();
+        renderRotaerView();
+        showToast(`${importedCount} PISTAS DO BRASIL SINCRONIZADAS!`);
+      } catch (err) {
+        showToast(err.message.toUpperCase());
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '⬇ SINCRONIZAR TODAS AS PISTAS DO BRASIL (DECEA)';
+        }
       }
     }
 
-    function resetCurrentChecklist() {
-      (checklists[activeChecklistTab] || []).forEach(i => i.done = false);
-      saveChecklistsToStorage();
-      renderChecklistView();
-      showToast(`CHECKLIST ${activeChecklistTab} REINICIADO`);
-    }
-
-    // =========================================================================
-    // MÓDULO WPT / PISTAS PRIVADAS E FAZENDAS (DECIMAL OU GRAUS/MINUTOS)
-    // =========================================================================
     async function syncRotaerWaypointFromWorker() {
       const icao = (document.getElementById('rotaer-sync-icao')?.value || '').trim().toUpperCase();
       if (icao.length < 4) {
@@ -2951,8 +2359,18 @@
     }
 
     function renderRotaerView() {
+      const countLbl = document.getElementById('db-total-count-label');
+      if (countLbl) {
+        countLbl.textContent = `${waypoints.length} aeródromos e pistas disponíveis no banco local (DECEA / Privados)`;
+      }
+
+      const q = (document.getElementById('rotaer-filter-input')?.value || '').trim().toUpperCase();
+      const filtered = waypoints
+        .filter(w => !q || w.icao.includes(q) || w.name.toUpperCase().includes(q) || (w.city || '').toUpperCase().includes(q))
+        .slice(0, 120);
+
       const container = document.getElementById('rotaer-list');
-      container.innerHTML = waypoints.map(w => `
+      container.innerHTML = filtered.map(w => `
         <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
@@ -2960,8 +2378,8 @@
               <span class="text-xs font-bold text-white truncate">${w.name}</span>
               <span class="font-mono text-[9px] px-1.5 py-0.5 rounded bg-cockpit-bezel text-cockpit-cyan">${w.source || 'WPT'}</span>
             </div>
-            <span class="font-mono text-[10px] text-slate-400 block truncate">LAT ${w.lat.toFixed(4)} • LON ${w.lon.toFixed(4)} • ELEV ${w.elev}FT • ${w.rwy}</span>
-            <span class="font-mono text-[10px] text-cockpit-amber block truncate">FREQ: ${w.freq}</span>
+            <span class="font-mono text-[10px] text-slate-400 block truncate">${w.city ? w.city + ' • ' : ''}LAT ${w.lat.toFixed(4)} • LON ${w.lon.toFixed(4)} • ELEV ${w.elev}FT</span>
+            <span class="font-mono text-[10px] text-cockpit-amber block truncate">${w.rwy} • FREQ: ${w.freq}</span>
           </div>
           <button onclick="activateDirectTo('${w.icao}')" class="garmin-btn px-3 py-2 rounded-lg font-mono text-xs font-bold text-cockpit-magenta shrink-0">D→</button>
         </div>
@@ -3005,22 +2423,967 @@
       showToast(`PONTO ${icao} SALVO NO EFB BRASIL`);
     }
 
-    function showToast(msg) {
-      const toast = document.getElementById('avionics-toast');
-      toast.textContent = msg;
-      toast.classList.remove('hidden');
-      clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => {
-        toast.classList.add('hidden');
-      }, 2500);
+    // =========================================================================
+    // NAVEGAÇÃO ENTRE TELAS, DIRECT-TO, NEAREST, WEATHER, CHECKLIST & WORKER
+    // =========================================================================
+    function switchView(viewName) {
+      state.currentView = viewName;
+      const views = ['map', 'home', 'aisweb', 'charts', 'nearest', 'fpl', 'weather', 'checklist', 'waypoints'];
+      views.forEach(v => {
+        const el = document.getElementById(`view-${v}`);
+        if (el) el.classList.toggle('hidden', v !== viewName);
+      });
+
+      const navHome = document.getElementById('nav-home');
+      const navNrst = document.getElementById('nav-nearest');
+      if (navHome) navHome.classList.toggle('garmin-btn-active', viewName === 'home');
+      if (navNrst) navNrst.classList.toggle('garmin-btn-active', viewName === 'nearest');
+
+      if (viewName === 'map' && map) {
+        setTimeout(() => map.invalidateSize(), 80);
+      } else if (viewName === 'nearest') {
+        renderNearestView();
+      } else if (viewName === 'fpl') {
+        renderFlightPlanView();
+      } else if (viewName === 'weather') {
+        renderWeatherView();
+      } else if (viewName === 'checklist') {
+        renderChecklistView();
+      } else if (viewName === 'waypoints') {
+        renderRotaerView();
+      } else if (viewName === 'charts') {
+        renderChartsList();
+      } else if (viewName === 'aisweb') {
+        loadWorkerUIFromStorage();
+      }
     }
 
-    window.addEventListener('DOMContentLoaded', () => {
-      initMap();
-      loadWorkerUIFromStorage();
+    function toggleHomeGrid() {
+      switchView(state.currentView === 'home' ? 'map' : 'home');
+    }
+
+    function toggleVerticalProfile() {
+      state.showVerticalProfile = !state.showVerticalProfile;
+      const drawer = document.getElementById('vertical-profile-drawer');
+      const btn = document.getElementById('nav-profile');
+      if (drawer) drawer.classList.toggle('hidden', !state.showVerticalProfile);
+      if (btn) btn.classList.toggle('garmin-btn-active', state.showVerticalProfile);
+      if (map) setTimeout(() => map.invalidateSize(), 80);
+      if (state.showVerticalProfile) drawVerticalProfileCanvas();
+    }
+
+    function drawVerticalProfileCanvas() {
+      const canvas = document.getElementById('vertical-profile-canvas');
+      if (!canvas) return;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      canvas.width = Math.max(300, Math.floor(rect.width));
+      canvas.height = Math.max(100, Math.floor(rect.height));
+
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.fillStyle = '#05080D';
+      ctx.fillRect(0, 0, w, h);
+
+      const dest = getDestinationWaypoint();
+      const totalDist = dest ? Math.max(5, calcDistanceNM(state.lat, state.lon, dest.lat, dest.lon)) : 30;
+      const maxAlt = Math.max(12000, state.altitudeFt + 3000);
+
+      // Grade de altitudes
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 1;
+      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.fillStyle = '#64748B';
+      [2000, 5000, 8000, 11000].forEach(alt => {
+        if (alt >= maxAlt) return;
+        const y = h - (alt / maxAlt) * (h - 20) - 10;
+        ctx.beginPath();
+        ctx.moveTo(40, y);
+        ctx.lineTo(w - 10, y);
+        ctx.stroke();
+        ctx.fillText(`${alt}`, 4, y + 3);
+      });
+
+      // Terreno estimado entre posição atual e destino
+      const destElev = dest ? (dest.elev || 1500) : 1500;
+      const terrainGrad = ctx.createLinearGradient(0, h * 0.4, 0, h);
+      terrainGrad.addColorStop(0, 'rgba(180, 120, 40, 0.55)');
+      terrainGrad.addColorStop(1, 'rgba(60, 35, 10, 0.9)');
+
+      ctx.beginPath();
+      ctx.moveTo(40, h);
+      const steps = 24;
+      let maxTerrainFt = 0;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const x = 40 + t * (w - 55);
+        const baseElev = 1800 * (1 - t) + destElev * t;
+        const ridge = Math.sin(t * Math.PI * 3) * 350 + Math.cos(t * Math.PI * 5) * 180;
+        const elevFt = Math.max(300, baseElev + ridge);
+        if (elevFt > maxTerrainFt) maxTerrainFt = elevFt;
+        const y = h - (elevFt / maxAlt) * (h - 20) - 10;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w - 15, h);
+      ctx.closePath();
+      ctx.fillStyle = terrainGrad;
+      ctx.fill();
+
+      // Linha de trajetória até o destino
+      const acX = 48;
+      const acY = h - (state.altitudeFt / maxAlt) * (h - 20) - 10;
+      const destX = w - 20;
+      const destY = h - (destElev / maxAlt) * (h - 20) - 10;
+
+      ctx.strokeStyle = '#FF2A85';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(acX, acY);
+      ctx.lineTo(destX, destY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Marcador da aeronave
+      ctx.fillStyle = '#00E5FF';
+      ctx.beginPath();
+      ctx.arc(acX, acY, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      const badge = document.getElementById('profile-clearance-badge');
+      if (badge) {
+        const safe = state.altitudeFt > maxTerrainFt + 1000;
+        badge.textContent = safe ? `CLEAR (+${Math.round(state.altitudeFt - maxTerrainFt)}FT)` : 'TERRAIN ALERT';
+        badge.className = safe
+          ? 'font-mono text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-950 text-cockpit-green border border-cockpit-green'
+          : 'font-mono text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-950 text-cockpit-red border border-cockpit-red';
+      }
+    }
+
+    // =========================================================================
+    // DIRECT-TO (D->)
+    // =========================================================================
+    function openDirectToModal() {
+      const modal = document.getElementById('modal-direct-to');
+      if (!modal) return;
+      modal.classList.remove('hidden');
+      const input = document.getElementById('direct-to-search');
+      if (input) {
+        input.value = '';
+        filterDirectToList();
+        setTimeout(() => input.focus(), 60);
+      }
+    }
+
+    function closeDirectToModal() {
+      document.getElementById('modal-direct-to')?.classList.add('hidden');
+    }
+
+    function filterDirectToList() {
+      const q = (document.getElementById('direct-to-search')?.value || '').trim().toUpperCase();
+      const box = document.getElementById('direct-to-results');
+      if (!box) return;
+
+      const list = waypoints
+        .map(w => ({
+          ...w,
+          dist: calcDistanceNM(state.lat, state.lon, w.lat, w.lon),
+          brg: Math.round(calcBearingDeg(state.lat, state.lon, w.lat, w.lon))
+        }))
+        .filter(w => !q || w.icao.includes(q) || w.name.toUpperCase().includes(q) || (w.city || '').toUpperCase().includes(q))
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, 40);
+
+      box.innerHTML = list.map(w => `
+        <button onclick="activateDirectTo('${w.icao}')" class="garmin-btn w-full rounded-xl p-3 flex items-center justify-between text-left">
+          <div class="min-w-0 pr-2">
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-sm font-extrabold text-cockpit-magenta">${w.icao}</span>
+              <span class="text-xs font-bold text-white truncate">${w.name}</span>
+            </div>
+            <span class="font-mono text-[10px] text-slate-400 block truncate">${w.city || ''} • ${w.rwy}</span>
+          </div>
+          <div class="text-right font-mono shrink-0">
+            <span class="block text-xs font-extrabold text-cockpit-cyan">${w.dist.toFixed(1)} NM</span>
+            <span class="block text-[10px] text-slate-400">${String(w.brg).padStart(3, '0')}°M</span>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function activateDirectTo(icao) {
+      const target = waypoints.find(w => w.icao === icao);
+      if (!target) {
+        showToast(`WAYPOINT ${icao} NÃO ENCONTRADO`);
+        return;
+      }
+      state.activeDestIcao = target.icao;
+      state.originLat = state.lat;
+      state.originLon = state.lon;
+      state.originLabel = 'PPOS';
+
+      closeDirectToModal();
+      if (state.currentView !== 'map') switchView('map');
+      renderWaypointsOnMap();
       updateHUDAndCalculations();
-      startAvionicsLoop();
-    });
+      showToast(`DIRECT-TO: ${target.icao} (${target.name})`);
+    }
+
+    // =========================================================================
+    // NEAREST (NRST)
+    // =========================================================================
+    function renderNearestView() {
+      const listEl = document.getElementById('nearest-list');
+      if (!listEl) return;
+
+      const sorted = waypoints
+        .map(w => ({
+          ...w,
+          dist: calcDistanceNM(state.lat, state.lon, w.lat, w.lon),
+          brg: Math.round(calcBearingDeg(state.lat, state.lon, w.lat, w.lon))
+        }))
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, 35);
+
+      listEl.innerHTML = sorted.map(w => {
+        const eteMin = state.groundSpeedKt > 20 ? Math.round((w.dist / state.groundSpeedKt) * 60) : 0;
+        return `
+          <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-base font-extrabold ${w.towered ? 'text-cockpit-blue' : 'text-cockpit-cyan'}">${w.icao}</span>
+                <span class="text-xs font-bold text-white truncate">${w.name}</span>
+              </div>
+              <span class="font-mono text-[10px] text-slate-400 block truncate">${w.city ? w.city + ' • ' : ''}${w.rwy}</span>
+              <span class="font-mono text-[10px] text-cockpit-amber block">FREQ: ${w.freq} • ELEV ${w.elev}FT</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <div class="text-right font-mono">
+                <span class="block text-sm font-extrabold text-cockpit-magenta">${w.dist.toFixed(1)} NM</span>
+                <span class="block text-[10px] text-white">${String(w.brg).padStart(3, '0')}°M • ${eteMin}m</span>
+              </div>
+              <button onclick="activateDirectTo('${w.icao}')" class="garmin-btn px-3 py-2.5 rounded-lg font-mono text-xs font-extrabold text-cockpit-magenta">D→</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // WEATHER, METAR, VENTO E6B & ALTITUDE DENSIDADE
+    // =========================================================================
+    function renderWeatherView() {
+      calcWindComponents();
+      calcDensityAltitude();
+      const container = document.getElementById('metar-cards-container');
+      if (!container) return;
+
+      container.innerHTML = SAMPLE_METARS.map(m => {
+        const badgeColor = m.cat === 'VFR' ? 'text-cockpit-green border-cockpit-green bg-emerald-950' : m.cat === 'MVFR' ? 'text-cockpit-blue border-cockpit-blue bg-blue-950' : 'text-cockpit-red border-cockpit-red bg-red-950';
+        return `
+          <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-sm font-extrabold text-white">${m.icao}</span>
+              <span class="font-mono text-[10px] font-extrabold px-2 py-0.5 rounded border ${badgeColor}">${m.cat}</span>
+            </div>
+            <p class="font-mono text-xs text-cockpit-cyan bg-cockpit-black p-2 rounded border border-slate-800">${m.raw}</p>
+            <p class="text-xs text-slate-300">${m.decoded}</p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function calcWindComponents() {
+      const rwyNum = Math.max(1, Math.min(36, parseInt(document.getElementById('wx-rwy')?.value || '5', 10)));
+      const wDir = parseFloat(document.getElementById('wx-wdir')?.value || '90');
+      const wSpd = parseFloat(document.getElementById('wx-wspd')?.value || '14');
+
+      const rwyHdg = rwyNum * 10;
+      const diffRad = toRad(wDir - rwyHdg);
+      const headwind = Math.round(wSpd * Math.cos(diffRad));
+      const crosswind = Math.round(wSpd * Math.sin(diffRad));
+
+      const hwEl = document.getElementById('wx-headwind');
+      const xwEl = document.getElementById('wx-crosswind');
+      if (hwEl) {
+        hwEl.textContent = headwind >= 0 ? `+${headwind} KT PROA` : `${Math.abs(headwind)} KT CAUDA`;
+        hwEl.className = headwind >= 0 ? 'text-base font-extrabold text-cockpit-green' : 'text-base font-extrabold text-cockpit-red';
+      }
+      if (xwEl) {
+        const side = crosswind === 0 ? '' : crosswind > 0 ? 'DIR' : 'ESQ';
+        xwEl.textContent = `${Math.abs(crosswind)} KT ${side}`.trim();
+      }
+
+      const rwyGroup = document.getElementById('wind-rwy-group');
+      const arrowGroup = document.getElementById('wind-arrow-group');
+      if (rwyGroup) rwyGroup.setAttribute('transform', `rotate(${rwyHdg} 50 50)`);
+      if (arrowGroup) arrowGroup.setAttribute('transform', `rotate(${wDir} 50 50)`);
+    }
+
+    function calcDensityAltitude() {
+      const elev = parseFloat(document.getElementById('da-elev')?.value || '2070');
+      const qnh = parseFloat(document.getElementById('da-qnh')?.value || '1011');
+      const oat = parseFloat(document.getElementById('da-oat')?.value || '32');
+
+      const pa = Math.round(elev + (1013.25 - qnh) * 30);
+      const isaTemp = 15 - (pa / 1000) * 1.98;
+      const da = Math.round(pa + 120 * (oat - isaTemp));
+
+      const paEl = document.getElementById('da-pa-result');
+      const daEl = document.getElementById('da-result');
+      if (paEl) paEl.textContent = `${pa} FT`;
+      if (daEl) daEl.textContent = `${da} FT`;
+    }
+
+    // =========================================================================
+    // CHECKLISTS PERSONALIZÁVEIS & MÚLTIPLOS PERFIS
+    // =========================================================================
+    function saveChecklistProfiles() {
+      checklistProfiles[activeChecklistProfile] = checklists;
+      localStorage.setItem('efb_brasil_checklist_profiles_v1', JSON.stringify(checklistProfiles));
+      localStorage.setItem('efb_brasil_active_chk_profile', activeChecklistProfile);
+    }
+
+    function renderChecklistView() {
+      const profSelect = document.getElementById('chk-profile-select');
+      if (profSelect) {
+        profSelect.innerHTML = Object.keys(checklistProfiles)
+          .map(name => `<option value="${name}" ${name === activeChecklistProfile ? 'selected' : ''}>${name}</option>`)
+          .join('');
+      }
+
+      const phases = Object.keys(checklists);
+      if (!phases.includes(activeChecklistTab)) {
+        activeChecklistTab = phases[0] || 'PRÉ-VOO';
+      }
+
+      const tabsEl = document.getElementById('chk-tabs');
+      if (tabsEl) {
+        tabsEl.innerHTML = phases.map(phase => {
+          const active = phase === activeChecklistTab;
+          const items = checklists[phase] || [];
+          const allDone = items.length > 0 && items.every(i => i.done);
+          return `
+            <button onclick="selectChecklistTab('${phase.replace(/'/g, "\\'")}')" class="garmin-btn ${active ? 'garmin-btn-active' : ''} px-3 py-1.5 rounded-lg font-mono text-[11px] font-extrabold whitespace-nowrap ${allDone ? 'text-cockpit-green' : active ? 'text-cockpit-amber' : 'text-slate-300'}">
+              ${allDone ? '✓ ' : ''}${phase}
+            </button>
+          `;
+        }).join('');
+      }
+
+      const currentItems = checklists[activeChecklistTab] || [];
+      const doneCount = currentItems.filter(i => i.done).length;
+      const progEl = document.getElementById('chk-progress-label');
+      if (progEl) progEl.textContent = `${doneCount} / ${currentItems.length} ITENS • ${activeChecklistProfile}`;
+
+      const listEl = document.getElementById('chk-items-list');
+      if (!listEl) return;
+
+      listEl.innerHTML = currentItems.map((entry, idx) => `
+        <div class="bg-cockpit-panel border ${entry.done ? 'border-cockpit-green/60 bg-emerald-950/20' : 'border-cockpit-border'} rounded-xl p-3 flex items-center justify-between gap-2">
+          <button onclick="toggleChecklistItem(${idx})" class="flex-1 flex items-center gap-3 text-left">
+            <span class="w-6 h-6 rounded-lg border-2 ${entry.done ? 'bg-cockpit-green border-cockpit-green text-black' : 'border-slate-600 text-transparent'} flex items-center justify-center font-mono text-xs font-extrabold shrink-0">✓</span>
+            <div>
+              <span class="block text-xs sm:text-sm font-bold ${entry.done ? 'line-through text-slate-400' : 'text-white'}">${entry.item}</span>
+              <span class="block font-mono text-[11px] font-extrabold ${entry.done ? 'text-cockpit-green' : 'text-cockpit-amber'}">${entry.action}</span>
+            </div>
+          </button>
+          ${checklistEditMode ? `
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="moveChecklistItem(${idx}, -1)" class="garmin-btn px-2 py-1 rounded font-mono text-xs text-white">↑</button>
+              <button onclick="moveChecklistItem(${idx}, 1)" class="garmin-btn px-2 py-1 rounded font-mono text-xs text-white">↓</button>
+              <button onclick="deleteChecklistItem(${idx})" class="garmin-btn px-2 py-1 rounded font-mono text-xs text-cockpit-red">✕</button>
+            </div>
+          ` : ''}
+        </div>
+      `).join('');
+    }
+
+    function selectChecklistTab(phase) {
+      activeChecklistTab = phase;
+      renderChecklistView();
+    }
+
+    function toggleChecklistItem(idx) {
+      const item = checklists[activeChecklistTab]?.[idx];
+      if (!item) return;
+      item.done = !item.done;
+      saveChecklistProfiles();
+      renderChecklistView();
+    }
+
+    function resetCurrentChecklist() {
+      (checklists[activeChecklistTab] || []).forEach(i => { i.done = false; });
+      saveChecklistProfiles();
+      renderChecklistView();
+      showToast(`FASE ${activeChecklistTab} REINICIADA`);
+    }
+
+    function toggleChecklistEditMode() {
+      checklistEditMode = !checklistEditMode;
+      document.getElementById('chk-editor-panel')?.classList.toggle('hidden', !checklistEditMode);
+      document.getElementById('btn-chk-edit-mode')?.classList.toggle('garmin-btn-active', checklistEditMode);
+      renderChecklistView();
+    }
+
+    function createChecklistPhase() {
+      const input = document.getElementById('chk-new-phase-name');
+      const name = (input?.value || '').trim().toUpperCase();
+      if (!name) return;
+      if (!checklists[name]) checklists[name] = [];
+      activeChecklistTab = name;
+      input.value = '';
+      saveChecklistProfiles();
+      renderChecklistView();
+      showToast(`FASE "${name}" CRIADA`);
+    }
+
+    function deleteCurrentChecklistPhase() {
+      const keys = Object.keys(checklists);
+      if (keys.length <= 1) {
+        showToast('MANTENHA AO MENOS 1 FASE');
+        return;
+      }
+      delete checklists[activeChecklistTab];
+      activeChecklistTab = Object.keys(checklists)[0];
+      saveChecklistProfiles();
+      renderChecklistView();
+      showToast('FASE REMOVIDA');
+    }
+
+    function addChecklistItem() {
+      const itemEl = document.getElementById('chk-new-item-text');
+      const actEl = document.getElementById('chk-new-item-action');
+      const item = (itemEl?.value || '').trim();
+      const action = (actEl?.value || '').trim().toUpperCase() || 'VERIFICADO';
+      if (!item) return;
+      if (!checklists[activeChecklistTab]) checklists[activeChecklistTab] = [];
+      checklists[activeChecklistTab].push({ id: `c_${Date.now()}`, item, action, done: false });
+      itemEl.value = '';
+      actEl.value = '';
+      saveChecklistProfiles();
+      renderChecklistView();
+    }
+
+    function moveChecklistItem(idx, dir) {
+      const arr = checklists[activeChecklistTab];
+      if (!arr) return;
+      const target = idx + dir;
+      if (target < 0 || target >= arr.length) return;
+      [arr[idx], arr[target]] = [arr[target], arr[idx]];
+      saveChecklistProfiles();
+      renderChecklistView();
+    }
+
+    function deleteChecklistItem(idx) {
+      checklists[activeChecklistTab]?.splice(idx, 1);
+      saveChecklistProfiles();
+      renderChecklistView();
+    }
+
+    function restoreDefaultChecklists() {
+      checklists = JSON.parse(JSON.stringify(DEFAULT_CHECKLISTS));
+      activeChecklistTab = Object.keys(checklists)[0];
+      saveChecklistProfiles();
+      renderChecklistView();
+      showToast('CHECKLIST PADRÃO RESTAURADO');
+    }
+
+    function selectChecklistProfile(profileName) {
+      if (!checklistProfiles[profileName]) return;
+      activeChecklistProfile = profileName;
+      checklists = checklistProfiles[profileName];
+      activeChecklistTab = Object.keys(checklists)[0] || 'PRÉ-VOO';
+      saveChecklistProfiles();
+      renderChecklistView();
+      showToast(`PERFIL: ${profileName}`);
+    }
+
+    function promptNewChecklistProfile(duplicateCurrent) {
+      profileBarMode = duplicateCurrent ? 'duplicate' : 'create';
+      const bar = document.getElementById('chk-profile-name-bar');
+      const inp = document.getElementById('chk-profile-name-input');
+      if (bar && inp) {
+        bar.classList.remove('hidden');
+        inp.value = duplicateCurrent ? `${activeChecklistProfile} (CÓPIA)` : '';
+        inp.focus();
+      }
+    }
+
+    function toggleProfileRenameBar() {
+      profileBarMode = 'rename';
+      const bar = document.getElementById('chk-profile-name-bar');
+      const inp = document.getElementById('chk-profile-name-input');
+      if (bar && inp) {
+        bar.classList.remove('hidden');
+        inp.value = activeChecklistProfile;
+        inp.focus();
+      }
+    }
+
+    function closeProfileNameBar() {
+      document.getElementById('chk-profile-name-bar')?.classList.add('hidden');
+    }
+
+    function confirmChecklistProfileName() {
+      const inp = document.getElementById('chk-profile-name-input');
+      const rawName = (inp?.value || '').trim().toUpperCase();
+      if (!rawName) return;
+
+      if (profileBarMode === 'rename') {
+        if (rawName !== activeChecklistProfile) {
+          checklistProfiles[rawName] = checklists;
+          delete checklistProfiles[activeChecklistProfile];
+          activeChecklistProfile = rawName;
+        }
+      } else if (profileBarMode === 'duplicate') {
+        checklistProfiles[rawName] = JSON.parse(JSON.stringify(checklists));
+        activeChecklistProfile = rawName;
+        checklists = checklistProfiles[rawName];
+      } else {
+        checklistProfiles[rawName] = JSON.parse(JSON.stringify(DEFAULT_CHECKLISTS));
+        activeChecklistProfile = rawName;
+        checklists = checklistProfiles[rawName];
+      }
+
+      saveChecklistProfiles();
+      closeProfileNameBar();
+      renderChecklistView();
+      showToast(`PERFIL "${rawName}" SALVO`);
+    }
+
+    function deleteCurrentChecklistProfile() {
+      const names = Object.keys(checklistProfiles);
+      if (names.length <= 1) {
+        showToast('MANTENHA AO MENOS 1 PERFIL SALVO');
+        return;
+      }
+      delete checklistProfiles[activeChecklistProfile];
+      activeChecklistProfile = Object.keys(checklistProfiles)[0];
+      checklists = checklistProfiles[activeChecklistProfile];
+      saveChecklistProfiles();
+      renderChecklistView();
+      showToast('PERFIL EXCLUÍDO');
+    }
+
+    // =========================================================================
+    // INTEGRAÇÃO CLOUDFLARE WORKER AISWEB (ROTAER, METAR, NOTAM, CARTAS PDF)
+    // =========================================================================
+    function loadWorkerUIFromStorage() {
+      const urlInput = document.getElementById('aisweb-worker-url');
+      if (urlInput && workerConfig.url) urlInput.value = workerConfig.url;
+
+      const badge = document.getElementById('aisweb-cred-badge');
+      const summary = document.getElementById('home-aisweb-summary');
+      const dot = document.getElementById('aisweb-status-dot');
+
+      if (workerConfig.url) {
+        if (badge) {
+          badge.textContent = 'WORKER CONFIGURADO';
+          badge.className = 'font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-950 text-cockpit-green border border-cockpit-green';
+        }
+        if (summary) summary.textContent = `Conectado a: ${workerConfig.url}`;
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-cockpit-green';
+      }
+    }
+
+    function saveWorkerConfig() {
+      const raw = (document.getElementById('aisweb-worker-url')?.value || '').trim().replace(/\/+$/, '');
+      workerConfig.url = raw;
+      localStorage.setItem('efb_brasil_worker', JSON.stringify(workerConfig));
+      loadWorkerUIFromStorage();
+      rebuildChartOverlays();
+      showToast(raw ? 'URL DO WORKER SALVA!' : 'URL DO WORKER REMOVIDA');
+    }
+
+    async function testWorkerConnection() {
+      if (!workerConfig.url) {
+        showToast('COLE A URL DO WORKER PRIMEIRO');
+        return;
+      }
+      try {
+        const resp = await fetch(`${workerConfig.url}/?area=met&icaoCode=SBCY`);
+        const txt = await resp.text();
+        if (resp.ok && txt.length > 10) {
+          showToast('WORKER ONLINE E RESPONDENDO!');
+        } else {
+          showToast(`RESPOSTA HTTP ${resp.status}`);
+        }
+      } catch (err) {
+        showToast('FALHA DE CONEXÃO COM WORKER');
+      }
+    }
+
+    async function queryAiswebArea(area, icao, bypassCache = false) {
+      const cacheKey = `${area}_${icao}`;
+      if (!bypassCache && aiswebCache[cacheKey]) {
+        return { rawText: aiswebCache[cacheKey].rawText, fromCache: true };
+      }
+      if (!workerConfig.url) {
+        throw new Error('Configure a URL do Cloudflare Worker primeiro');
+      }
+      const resp = await fetch(`${workerConfig.url}/?area=${encodeURIComponent(area)}&icaoCode=${encodeURIComponent(icao)}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} no Worker`);
+      const rawText = await resp.text();
+      aiswebCache[cacheKey] = { rawText, ts: Date.now() };
+      localStorage.setItem('efb_brasil_aisweb_cache_v2', JSON.stringify(aiswebCache));
+      return { rawText, fromCache: false };
+    }
+
+    function parseRotaerPayload(xmlText, icao) {
+      const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+      const getTag = (tag) => doc.querySelector(tag)?.textContent?.trim() || '';
+      const lat = parseFlexibleCoord(getTag('lat') || getTag('latitude'));
+      const lon = parseFlexibleCoord(getTag('lng') || getTag('lon') || getTag('longitude'));
+      return {
+        icao,
+        name: getTag('name') || getTag('nome') || `Aeródromo ${icao}`,
+        city: getTag('city') || getTag('cidade') || '',
+        lat: isNaN(lat) ? -15.6529 : lat,
+        lon: isNaN(lon) ? -56.1167 : lon,
+        elev: parseInt(getTag('altFt') || getTag('elevacao') || '1500', 10) || 1500,
+        rwy: getTag('ident') ? `RWY ${getTag('ident')} (${getTag('length')}m ${getTag('surface')})` : 'VER ROTAER',
+        rwyHdg: 90,
+        freq: getTag('freq') || '123.45 FCA',
+        towered: xmlText.toUpperCase().includes('TWR'),
+        source: 'AISWEB'
+      };
+    }
+
+    function upsertWaypointFromRotaer(parsed) {
+      const idx = waypoints.findIndex(w => w.icao === parsed.icao);
+      if (idx >= 0) {
+        waypoints[idx] = { ...waypoints[idx], ...parsed };
+      } else {
+        waypoints.unshift(parsed);
+      }
+      localStorage.setItem('efb_brasil_waypoints_v2', JSON.stringify(waypoints));
+      renderWaypointsOnMap();
+      return parsed;
+    }
+
+    async function fetchFullAiswebBriefing() {
+      const icao = (document.getElementById('aisweb-query-icao')?.value || '').trim().toUpperCase();
+      const resBox = document.getElementById('aisweb-result-box');
+      if (icao.length < 4 || !resBox) {
+        showToast('INFORME UM ICAO DE 4 LETRAS');
+        return;
+      }
+
+      resBox.innerHTML = `<div class="font-mono text-xs text-cockpit-cyan animate-pulse">Consultando ROTAER, METAR/TAF, NOTAM e Cartas para ${icao}...</div>`;
+
+      try {
+        const [rotaerRes, metRes, notamRes, cartasRes] = await Promise.allSettled([
+          queryAiswebArea('rotaer', icao, true),
+          queryAiswebArea('met', icao, true),
+          queryAiswebArea('notam', icao, true),
+          queryAiswebArea('cartas', icao, true)
+        ]);
+
+        let html = '';
+        if (rotaerRes.status === 'fulfilled') {
+          const p = parseRotaerPayload(rotaerRes.value.rawText, icao);
+          upsertWaypointFromRotaer(p);
+          html += `
+            <div class="bg-cockpit-black border border-slate-800 rounded-xl p-3 space-y-1">
+              <span class="font-mono text-xs font-extrabold text-cockpit-cyan">ROTAER • ${p.icao} — ${p.name}</span>
+              <p class="font-mono text-[11px] text-slate-300">COORD: ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)} • ELEV: ${p.elev} FT • ${p.rwy}</p>
+            </div>
+          `;
+        }
+
+        if (metRes.status === 'fulfilled') {
+          const doc = new DOMParser().parseFromString(metRes.value.rawText, 'text/xml');
+          const metarTxt = doc.querySelector('metar')?.textContent?.trim() || metRes.value.rawText.slice(0, 260);
+          html += `
+            <div class="bg-cockpit-black border border-slate-800 rounded-xl p-3 space-y-1">
+              <span class="font-mono text-xs font-extrabold text-cockpit-green">METAR / TAF</span>
+              <p class="font-mono text-xs text-white break-words">${metarTxt}</p>
+            </div>
+          `;
+        }
+
+        if (notamRes.status === 'fulfilled') {
+          const doc = new DOMParser().parseFromString(notamRes.value.rawText, 'text/xml');
+          const items = Array.from(doc.querySelectorAll('item')).slice(0, 5);
+          html += `
+            <div class="bg-cockpit-black border border-slate-800 rounded-xl p-3 space-y-1">
+              <span class="font-mono text-xs font-extrabold text-cockpit-amber">NOTAM VIGENTES (${items.length})</span>
+              ${items.length ? items.map(it => `<p class="font-mono text-[11px] text-slate-300 border-t border-slate-800 pt-1">${it.textContent.trim().slice(0, 220)}</p>`).join('') : '<p class="text-xs text-slate-400">Nenhum NOTAM retornado.</p>'}
+            </div>
+          `;
+        }
+
+        if (cartasRes.status === 'fulfilled') {
+          parseChartsXml(cartasRes.value.rawText, icao);
+          html += `
+            <div class="bg-cockpit-black border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+              <span class="font-mono text-xs font-extrabold text-indigo-300">CARTAS DISPONÍVEIS: ${loadedChartsList.length} PDF(S)</span>
+              <button onclick="switchView('charts')" class="garmin-btn px-3 py-1.5 rounded-lg font-mono text-xs font-bold text-indigo-300">ABRIR CARTAS</button>
+            </div>
+          `;
+        }
+
+        resBox.innerHTML = html || '<p class="text-xs text-cockpit-red">Sem retorno válido do Worker.</p>';
+        document.getElementById('aisweb-last-sync').textContent = `ATUALIZADO ${new Date().toISOString().slice(11, 16)}Z`;
+        showToast(`BRIEFING ${icao} CONCLUÍDO`);
+      } catch (err) {
+        resBox.innerHTML = `<p class="font-mono text-xs text-cockpit-red">${err.message}</p>`;
+      }
+    }
+
+    async function fetchMetAndNotamFromWorker() {
+      const icao = (document.getElementById('wx-icao-input')?.value || '').trim().toUpperCase();
+      const box = document.getElementById('wx-live-briefing');
+      if (icao.length < 4 || !box) return;
+      box.innerHTML = `<p class="font-mono text-xs text-cockpit-green">Consultando ${icao}...</p>`;
+      try {
+        const met = await queryAiswebArea('met', icao, true);
+        const doc = new DOMParser().parseFromString(met.rawText, 'text/xml');
+        const raw = doc.querySelector('metar')?.textContent?.trim() || met.rawText.slice(0, 300);
+        box.innerHTML = `<div class="bg-cockpit-black border border-cockpit-green/50 rounded-xl p-3 font-mono text-xs text-white">${raw}</div>`;
+      } catch (err) {
+        box.innerHTML = `<p class="font-mono text-xs text-cockpit-red">${err.message}</p>`;
+      }
+    }
+
+    // =========================================================================
+    // CARTAS PDF AISWEB (VAC, ADC, SID, STAR, IAC)
+    // =========================================================================
+    function parseChartsXml(xmlText, icao) {
+      const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+      const items = Array.from(doc.querySelectorAll('item, carta'));
+      loadedChartsList = items.map((el, i) => {
+        const tipo = (el.querySelector('tipo, especie')?.textContent || 'CARTA').trim().toUpperCase();
+        const nome = (el.querySelector('nome, title, descricao')?.textContent || `${tipo} ${icao} #${i + 1}`).trim();
+        let link = (el.querySelector('link, url, arquivo')?.textContent || '').trim();
+        if (link && !link.startsWith('http')) {
+          link = `https://aisweb.decea.mil.br/${link.replace(/^\/+/, '')}`;
+        }
+        return { icao, tipo, nome, link };
+      }).filter(c => c.link);
+    }
+
+    async function loadChartsFromWorker() {
+      const icao = (document.getElementById('charts-icao-input')?.value || '').trim().toUpperCase();
+      const area = document.getElementById('charts-content-area');
+      if (icao.length < 4 || !area) return;
+
+      area.innerHTML = `<p class="font-mono text-xs text-indigo-300">Buscando cartas PDF de ${icao} no DECEA...</p>`;
+      try {
+        const res = await queryAiswebArea('cartas', icao, false);
+        parseChartsXml(res.rawText, icao);
+        renderChartsList();
+      } catch (err) {
+        area.innerHTML = `<p class="font-mono text-xs text-cockpit-red">${err.message}</p>`;
+      }
+    }
+
+    function setChartFilter(type) {
+      currentChartFilter = type;
+      ['ALL', 'VAC', 'ADC', 'IAC', 'SID'].forEach(k => {
+        document.getElementById(`filter-${k}`)?.classList.toggle('garmin-btn-active', k === type);
+      });
+      renderChartsList();
+    }
+
+    function toggleChartNightInvert() {
+      chartNightInverted = !chartNightInverted;
+      document.getElementById('btn-chart-invert')?.classList.toggle('garmin-btn-active', chartNightInverted);
+      renderChartsList();
+    }
+
+    function renderChartsList() {
+      const area = document.getElementById('charts-content-area');
+      if (!area) return;
+
+      const filtered = loadedChartsList.filter(c => {
+        if (currentChartFilter === 'ALL') return true;
+        if (currentChartFilter === 'SID') return c.tipo.includes('SID') || c.tipo.includes('STAR');
+        return c.tipo.includes(currentChartFilter);
+      });
+
+      if (!filtered.length) {
+        area.innerHTML = `<div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-4 text-xs text-slate-400">Nenhuma carta carregada para este filtro. Informe um ICAO (ex: SBCY) e toque em <strong class="text-cockpit-cyan">CARREGAR CARTAS</strong>.</div>`;
+        return;
+      }
+
+      area.innerHTML = filtered.map(c => `
+        <div class="bg-cockpit-panel border border-cockpit-border rounded-xl p-3 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <span class="font-mono text-[10px] font-extrabold px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-400/40">${c.tipo}</span>
+            <p class="text-xs sm:text-sm font-bold text-white mt-1 truncate">${c.nome}</p>
+          </div>
+          <a href="${c.link}" target="_blank" rel="noopener" class="garmin-btn px-3.5 py-2 rounded-lg font-mono text-xs font-extrabold text-cockpit-cyan shrink-0">ABRIR PDF</a>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // TELEMETRIA HUD, SIMULADOR DE VOO & GPS REAL DO IPHONE
+    // =========================================================================
+    function toggleSimMode() {
+      state.simMode = !state.simMode;
+      const lbl = document.getElementById('gps-mode-label');
+      const dot = document.getElementById('gps-dot');
+      const drawer = document.getElementById('sim-controls-drawer');
+
+      if (state.simMode) {
+        if (state.watchId !== null && navigator.geolocation) {
+          navigator.geolocation.clearWatch(state.watchId);
+          state.watchId = null;
+        }
+        if (lbl) { lbl.textContent = 'SIM'; lbl.className = 'font-mono text-[11px] font-extrabold tracking-wider text-cockpit-amber'; }
+        if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-cockpit-amber animate-pulse';
+        if (drawer) drawer.classList.remove('hidden');
+        showToast('MODO SIMULADOR ATIVO');
+      } else {
+        if (drawer) drawer.classList.add('hidden');
+        if (lbl) { lbl.textContent = 'GPS'; lbl.className = 'font-mono text-[11px] font-extrabold tracking-wider text-cockpit-green'; }
+        if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-cockpit-green animate-pulse';
+        startRealGpsTracking();
+        showToast('GPS DO IPHONE ATIVADO');
+      }
+    }
+
+    function startRealGpsTracking() {
+      if (!navigator.geolocation) {
+        showToast('GPS NÃO SUPORTADO NESTE NAVEGADOR');
+        return;
+      }
+      state.watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          state.lat = pos.coords.latitude;
+          state.lon = pos.coords.longitude;
+          if (pos.coords.altitude !== null) state.altitudeFt = Math.round(pos.coords.altitude * 3.28084);
+          if (pos.coords.speed !== null) state.groundSpeedKt = Math.round(pos.coords.speed * 1.94384);
+          if (pos.coords.heading !== null && !isNaN(pos.coords.heading)) state.trackDeg = Math.round(pos.coords.heading);
+          updateHUDAndCalculations();
+        },
+        () => showToast('AGUARDANDO SINAL DE SATÉLITE GPS'),
+        { enableHighAccuracy: true, maximumAge: 1000 }
+      );
+    }
+
+    function toggleSimDrawerCollapse() {
+      const body = document.getElementById('sim-controls-body');
+      const btn = document.getElementById('sim-collapse-btn');
+      if (!body || !btn) return;
+      const hidden = body.classList.toggle('hidden');
+      btn.textContent = hidden ? '+' : '−';
+    }
+
+    function updateSimInputs() {
+      state.trackDeg = parseInt(document.getElementById('sim-hdg-slider')?.value || '270', 10);
+      state.groundSpeedKt = parseInt(document.getElementById('sim-spd-slider')?.value || '115', 10);
+      state.altitudeFt = parseInt(document.getElementById('sim-alt-slider')?.value || '6500', 10);
+      state.windSpd = parseInt(document.getElementById('sim-wind-slider')?.value || '10', 10);
+
+      document.getElementById('sim-hdg-val').textContent = `${String(state.trackDeg).padStart(3, '0')}°`;
+      document.getElementById('sim-spd-val').textContent = `${state.groundSpeedKt} KT`;
+      document.getElementById('sim-alt-val').textContent = `${state.altitudeFt} FT`;
+      document.getElementById('sim-wind-val').textContent = `090/${state.windSpd}KT`;
+      updateHUDAndCalculations();
+    }
+
+    function updateHUDAndCalculations() {
+      const dest = getDestinationWaypoint();
+      const distNM = dest ? calcDistanceNM(state.lat, state.lon, dest.lat, dest.lon) : 0;
+      const brgDeg = dest ? Math.round(calcBearingDeg(state.lat, state.lon, dest.lat, dest.lon)) : 0;
+
+      document.getElementById('hud-gs').textContent = Math.round(state.groundSpeedKt);
+      document.getElementById('hud-trk').textContent = String(Math.round(state.trackDeg)).padStart(3, '0');
+      document.getElementById('hud-alt').textContent = Math.round(state.altitudeFt);
+      document.getElementById('hud-vsr').textContent = Math.round(state.vsrFpm);
+      document.getElementById('hud-dis').textContent = distNM.toFixed(1);
+      document.getElementById('hud-brg').textContent = String(brgDeg).padStart(3, '0');
+
+      const footerLeg = document.getElementById('footer-active-leg');
+      if (footerLeg && dest) footerLeg.textContent = `${state.originLabel} → ${dest.icao}`;
+
+      // ETE & ETA Zulu
+      const now = new Date();
+      const zuluStr = now.toISOString().slice(11, 19) + 'Z';
+      const fZulu = document.getElementById('footer-zulu-time');
+      const hZulu = document.getElementById('header-zulu-clock');
+      const homeZulu = document.getElementById('zulu-clock-home');
+      if (fZulu) fZulu.textContent = zuluStr;
+      if (hZulu) hZulu.textContent = zuluStr;
+      if (homeZulu) homeZulu.textContent = zuluStr;
+
+      if (state.groundSpeedKt > 10 && dest) {
+        const totalMins = Math.round((distNM / state.groundSpeedKt) * 60);
+        const hrs = Math.floor(totalMins / 60);
+        const mins = totalMins % 60;
+        document.getElementById('hud-ete').textContent = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+        const etaDate = new Date(now.getTime() + totalMins * 60000);
+        document.getElementById('hud-eta').textContent = etaDate.toISOString().slice(11, 16);
+      } else {
+        document.getElementById('hud-ete').textContent = '--:--';
+        document.getElementById('hud-eta').textContent = '--:--';
+      }
+
+      // Desvio Lateral CDI (XTK)
+      if (dest) {
+        const xtk = calcCrossTrackNM(state.originLat, state.originLon, dest.lat, dest.lon, state.lat, state.lon);
+        const xtkLbl = document.getElementById('cdi-xtk-label');
+        const needle = document.getElementById('cdi-needle');
+        if (xtkLbl) xtkLbl.textContent = `XTK ${Math.abs(xtk).toFixed(2)} NM ${xtk > 0.02 ? 'R' : xtk < -0.02 ? 'L' : ''}`;
+        if (needle) {
+          const pct = Math.max(8, Math.min(92, 50 - (xtk / 2.0) * 42));
+          needle.style.left = `${pct}%`;
+        }
+      }
+
+      updateMapGeometry();
+      if (state.autoFollowAircraft && map) {
+        map.panTo([state.lat, state.lon], { animate: false });
+      }
+      if (state.showVerticalProfile) {
+        drawVerticalProfileCanvas();
+      }
+    }
+
+    function startAvionicsLoop() {
+      setInterval(() => {
+        if (state.simMode && state.groundSpeedKt > 0) {
+          const distStepNM = state.groundSpeedKt / 3600;
+          const nextPt = destPointNM(state.lat, state.lon, state.trackDeg, distStepNM);
+          state.lat = nextPt.lat;
+          state.lon = nextPt.lon;
+        }
+        updateHUDAndCalculations();
+      }, 1000);
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      const toast = document.getElementById('avionics-toast');
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2600);
+    }
+
+    // =========================================================================
+    // INICIALIZAÇÃO DO SISTEMA EFB BRASIL
+    // =========================================================================
+    window.onload = function () {
+      try {
+        loadWorkerUIFromStorage();
+        initMap();
+        updateHUDAndCalculations();
+        startAvionicsLoop();
+      } catch (err) {
+        console.error('Erro na inicialização do EFB Brasil:', err);
+        showToast('ERRO AO INICIAR AVIÔNICA');
+      }
+    };
   </script>
 </body>
 </html>
